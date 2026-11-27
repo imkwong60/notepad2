@@ -571,6 +571,12 @@ function setupViewport() {
   const editorContainer = $('editorContainer');
   const statusBar = document.querySelector('.status-bar');
 
+  // 一次設定平滑動畫曲線（接近 iOS 鍵盤節奏）
+  const smooth = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+  if (formatWrap) formatWrap.style.transition = smooth;
+  if (statusBar) statusBar.style.transition = smooth;
+  if (editorContainer) editorContainer.style.transition = 'padding-bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+
   const apply = () => {
     if (!vv) return;
     const kb = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0));
@@ -584,11 +590,7 @@ function setupViewport() {
       if (isKb) {
         const lift = kb;
         formatWrap.style.transform = 'translateY(-' + lift + 'px)';
-        formatWrap.style.transition = 'transform 0.12s ease-out';
-        if (statusBar) {
-          statusBar.style.transform = 'translateY(-' + lift + 'px)';
-          statusBar.style.transition = 'transform 0.12s ease-out';
-        }
+        if (statusBar) statusBar.style.transform = 'translateY(-' + lift + 'px)';
         // 給編輯區底部留空，讓內容可以捲到格式列上方
         if (editorContainer) {
           const barH = (formatWrap.offsetHeight || 52) + (statusBar ? statusBar.offsetHeight : 28) + 12;
@@ -603,8 +605,8 @@ function setupViewport() {
 
     if (vv.offsetTop) scrollTo(0, 0);
     setTimeout(moveThumb, 0);
-    // 鍵盤動畫結束後再檢查一次 caret
-    if (isKb) setTimeout(scrollCaretIntoView, 180);
+    // 等動畫大致完成後再校正 caret
+    if (isKb) setTimeout(scrollCaretIntoView, 300);
   };
 
   if (vv) {
