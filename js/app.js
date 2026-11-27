@@ -570,6 +570,71 @@ function setupViewport() {
   if (vv) { vv.addEventListener('resize', apply); vv.addEventListener('scroll', apply); } addEventListener('resize', apply); apply();
 }
 
+/* ---------- Caret visibility (mobile keyboard + format bar) ---------- */
+function ensureCaretVisible() {
+  if (!isMobile()) return;
+  const ae = document.activeElement;
+  if (ae !== editor && !editor.contains(ae)) return;
+  const sel = getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  if (!editor.contains(range.commonAncestorContainer)) return;
+
+  let rect;
+  try {
+    if (range.collapsed) {
+      const span = document.createElement('span');
+      span.textContent = '\u200b';
+      const r = range.cloneRange();
+      r.insertNode(span);
+      rect = span.getBoundingClientRect();
+      const p = span.parentNode;
+      if (p) p.removeChild(span);
+      // restore selection
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } else {
+      rect = range.getBoundingClientRect();
+    }
+  } catch (_) { return; }
+  if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0)) return;
+
+  const container = $('editorContainer');
+  if (!container) return;
+  const formatH = ($('formatWrap') && $('formatWrap').offsetHeight) || 52;
+  const statusH = (document.querySelector('.status-bar') && document.querySelector('.status-bar').offsetHeight) || 28;
+  const vv = window.visualViewport;
+  const kbH = vv ? Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0)) : 0;
+  const safeBottom = formatH + statusH + kbH + 16;
+
+  const viewBottom = (vv ? (vv.height + (vv.offsetTop || 0)) : window.innerHeight) - safeBottom;
+  const caretBottom = rect.bottom;
+  const caretTop = rect.top;
+
+  if (caretBottom > viewBottom) {
+    container.scrollTop += (caretBottom - viewBottom);
+  } else if (caretTop < 56) {
+    container.scrollTop = Math.max(0, container.scrollTop + caretTop - 56);
+  }
+}
+
+let _caretT;
+function scheduleCaretCheck() {
+  clearTimeout(_caretT);
+  _caretT = setTimeout(ensureCaretVisible, 90);
+}
+
+editor.addEventListener('focus', () => setTimeout(ensureCaretVisible, 320));
+editor.addEventListener('click', scheduleCaretCheck);
+editor.addEventListener('keyup', scheduleCaretCheck);
+document.addEventListener('selectionchange', () => {
+  if (document.activeElement === editor || editor.contains(document.activeElement)) scheduleCaretCheck();
+});
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', () => setTimeout(ensureCaretVisible, 140));
+  visualViewport.addEventListener('scroll', scheduleCaretCheck);
+}
+
 /* ---------- Service worker ---------- */
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
