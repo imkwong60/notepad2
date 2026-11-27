@@ -563,77 +563,114 @@ const flushAll = () => { if (commit()) persist(); flushLocal(); };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flushAll(); if (CLOUD && dirty) syncNow(); } else syncNow(); });
 window.addEventListener('pagehide', flushAll);
 
-/* ---------- Keyboard-aware viewport (iOS) ---------- */
+/* ---------- Keyboard-aware viewport + caret (mobile) ---------- */
 function setupViewport() {
-  const root = document.documentElement, vv = window.visualViewport;
-  const apply = () => { if (!vv) return; root.style.setProperty('--app-h', vv.height + 'px'); root.classList.toggle('kb', window.innerHeight - vv.height - vv.offsetTop > 80); if (vv.offsetTop) scrollTo(0, 0); setTimeout(moveThumb, 0); };
-  if (vv) { vv.addEventListener('resize', apply); vv.addEventListener('scroll', apply); } addEventListener('resize', apply); apply();
+  const root = document.documentElement;
+  const vv = window.visualViewport;
+  const formatWrap = $('formatWrap');
+  const editorContainer = $('editorContainer');
+  const statusBar = document.querySelector('.status-bar');
+
+  const apply = () => {
+    if (!vv) return;
+    const kb = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0));
+    const isKb = kb > 80;
+    root.style.setProperty('--app-h', vv.height + 'px');
+    root.style.setProperty('--kb', kb + 'px');
+    root.classList.toggle('kb', isKb);
+
+    // 把格式列 + 狀態列推到鍵盤上方（只在手機）
+    if (isMobile() && formatWrap) {
+      if (isKb) {
+        const lift = kb;
+        formatWrap.style.transform = 'translateY(-' + lift + 'px)';
+        formatWrap.style.transition = 'transform 0.12s ease-out';
+        if (statusBar) {
+          statusBar.style.transform = 'translateY(-' + lift + 'px)';
+          statusBar.style.transition = 'transform 0.12s ease-out';
+        }
+        // 給編輯區底部留空，讓內容可以捲到格式列上方
+        if (editorContainer) {
+          const barH = (formatWrap.offsetHeight || 52) + (statusBar ? statusBar.offsetHeight : 28) + 12;
+          editorContainer.style.paddingBottom = barH + 'px';
+        }
+      } else {
+        formatWrap.style.transform = '';
+        if (statusBar) statusBar.style.transform = '';
+        if (editorContainer) editorContainer.style.paddingBottom = '';
+      }
+    }
+
+    if (vv.offsetTop) scrollTo(0, 0);
+    setTimeout(moveThumb, 0);
+    // 鍵盤動畫結束後再檢查一次 caret
+    if (isKb) setTimeout(scrollCaretIntoView, 180);
+  };
+
+  if (vv) {
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+  }
+  addEventListener('resize', apply);
+  apply();
 }
 
-/* ---------- Caret visibility (mobile keyboard + format bar) ---------- */
-function ensureCaretVisible() {
+/** 把 caret 捲進可見區域（不插入任何 DOM 節點，避免干擾） */
+function scrollCaretIntoView() {
   if (!isMobile()) return;
   const ae = document.activeElement;
   if (ae !== editor && !editor.contains(ae)) return;
-  const sel = getSelection();
+
+  const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return;
   const range = sel.getRangeAt(0);
   if (!editor.contains(range.commonAncestorContainer)) return;
 
-  let rect;
-  try {
-    if (range.collapsed) {
-      const span = document.createElement('span');
-      span.textContent = '\u200b';
-      const r = range.cloneRange();
-      r.insertNode(span);
-      rect = span.getBoundingClientRect();
-      const p = span.parentNode;
-      if (p) p.removeChild(span);
-      // restore selection
-      sel.removeAllRanges();
-      sel.addRange(range);
-    } else {
-      rect = range.getBoundingClientRect();
-    }
-  } catch (_) { return; }
-  if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0)) return;
+  // 用 getClientRects，對 collapsed range 通常夠用
+  let rect = null;
+  const rects = range.getClientRects();
+  if (rects && rects.length) {
+    rect = rects[rects.length - 1];
+  } else {
+    rect = range.getBoundingClientRect();
+  }
+  // 若仍是空的（常見於空行），退而用 editor 的最後可見位置
+  if (!rect || (rect.width === 0 && rect.height === 0)) return;
 
   const container = $('editorContainer');
   if (!container) return;
+
+  const vv = window.visualViewport;
   const formatH = ($('formatWrap') && $('formatWrap').offsetHeight) || 52;
   const statusH = (document.querySelector('.status-bar') && document.querySelector('.status-bar').offsetHeight) || 28;
-  const vv = window.visualViewport;
-  const kbH = vv ? Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0)) : 0;
-  const safeBottom = formatH + statusH + kbH + 16;
+  const kb = vv ? Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0)) : 0;
+  // 可見區底部 = 視窗高度 - 鍵盤 - 格式列 - 狀態列 - 一點緩衝
+  const safeBottom = (vv ? vv.height + (vv.offsetTop || 0) : window.innerHeight) - formatH - statusH - 20;
+  const safeTop = 52; // 避開標題列
 
-  const viewBottom = (vv ? (vv.height + (vv.offsetTop || 0)) : window.innerHeight) - safeBottom;
+  const cRect = container.getBoundingClientRect();
   const caretBottom = rect.bottom;
   const caretTop = rect.top;
 
-  if (caretBottom > viewBottom) {
-    container.scrollTop += (caretBottom - viewBottom);
-  } else if (caretTop < 56) {
-    container.scrollTop = Math.max(0, container.scrollTop + caretTop - 56);
+  if (caretBottom > safeBottom) {
+    container.scrollTop += (caretBottom - safeBottom);
+  } else if (caretTop < cRect.top + safeTop) {
+    container.scrollTop = Math.max(0, container.scrollTop - (cRect.top + safeTop - caretTop));
   }
 }
 
-let _caretT;
-function scheduleCaretCheck() {
-  clearTimeout(_caretT);
-  _caretT = setTimeout(ensureCaretVisible, 90);
+let _caretTimer;
+function scheduleCaret() {
+  clearTimeout(_caretTimer);
+  _caretTimer = setTimeout(scrollCaretIntoView, 60);
 }
 
-editor.addEventListener('focus', () => setTimeout(ensureCaretVisible, 320));
-editor.addEventListener('click', scheduleCaretCheck);
-editor.addEventListener('keyup', scheduleCaretCheck);
+editor.addEventListener('focus', () => setTimeout(scrollCaretIntoView, 300));
+editor.addEventListener('click', scheduleCaret);
+editor.addEventListener('keyup', scheduleCaret);
 document.addEventListener('selectionchange', () => {
-  if (document.activeElement === editor || editor.contains(document.activeElement)) scheduleCaretCheck();
+  if (document.activeElement === editor || editor.contains(document.activeElement)) scheduleCaret();
 });
-if (window.visualViewport) {
-  visualViewport.addEventListener('resize', () => setTimeout(ensureCaretVisible, 140));
-  visualViewport.addEventListener('scroll', scheduleCaretCheck);
-}
 
 /* ---------- Service worker ---------- */
 function registerSW() {
