@@ -239,99 +239,27 @@ const DB={db:null,
  set(k,v){return new Promise((ok,no)=>{const t=this.db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error)})}};
 
 let S={notes:[],folders:[],activeFolderId:'all',activeNoteId:null,theme:'dark',isWordWrap:true};
-let online=navigator.onLine,sb=null,lastCloud=null,lastPushedFp=null,syncing=false,conflictOpen=false,cloudT,saveT,autoT,selImg=null,savedRange=null,dragId=null,findRange=null,lastClear=null,trash=null,localDirty=false;
+let online=navigator.onLine,sb=null,lastCloud=null,syncing=false,cloudT,saveT,autoT,selImg=null,savedRange=null,dragId=null,findRange=null,lastClear=null,trash=null;
 const ed=$('editor'),titleEl=$('noteTitle'),status=t=>$('saveStatus').textContent=t;
 
 function apply(o){if(!o)return;S.notes=o.notes||[];S.folders=o.folders||[];S.activeFolderId=o.activeFolderId||'all';S.activeNoteId=o.activeNoteId||null;S.isWordWrap=o.isWordWrap!==false;S.theme=o.theme||S.theme;S.notes.forEach(n=>{if(n.folderId===undefined)n.folderId=null})}
-function persist(){localDirty=true;clearTimeout(saveT);saveT=setTimeout(()=>DB.set('state',S).catch(e=>console.warn(e)),300);
+function persist(){clearTimeout(saveT);saveT=setTimeout(()=>DB.set('state',S).catch(e=>console.warn(e)),300);
  if(online&&sb){clearTimeout(cloudT);cloudT=setTimeout(push,700)}else status(online?'已存本機':'已存本機（離線）')}
 
-/* Supabase sync：updated_at + 內容指紋；衝突時請使用者選擇 */
+/* Supabase sync */
 function initSb(){if(sb||!SUPABASE_URL||SUPABASE_KEY.startsWith('PASTE')||!window.supabase)return sb;sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);return sb}
-function ts(v){const t=v?new Date(v).getTime():0;return Number.isFinite(t)?t:0}
-function sameTs(a,b){return a&&b&&ts(a)===ts(b)}
-function contentFp(st){const notes=(st.notes||[]).map(n=>({id:n.id,title:n.title||'',content:n.content||'',pinned:!!n.pinned,folderId:n.folderId||null,lastSaved:n.lastSaved||''})).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
- const folders=(st.folders||[]).map(f=>({id:f.id,name:f.name||'',createdAt:f.createdAt||''})).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
- const payload=JSON.stringify({notes,folders,isWordWrap:st.isWordWrap!==false,theme:st.theme||'dark'});
- let h=2166136261;for(let i=0;i<payload.length;i++){h^=payload.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(16)}
-function pickNewerNote(a,b){if(!a)return b;if(!b)return a;const ta=ts(a.lastSaved),tb=ts(b.lastSaved);if(ta!==tb)return ta>tb?a:b;const la=(a.content||'').length+(a.title||'').length,lb=(b.content||'').length+(b.title||'').length;return la>=lb?a:b}
-function mergeState(local,remote){if(!remote)return local;if(!local)return remote;
- const ln=new Map((local.notes||[]).map(n=>[n.id,n])),rn=new Map((remote.notes||[]).map(n=>[n.id,n]));
- const ids=new Set([...ln.keys(),...rn.keys()]),notes=[];
- ids.forEach(id=>notes.push(pickNewerNote(ln.get(id),rn.get(id))));
- notes.sort((a,b)=>{const pa=a.pinned?1:0,pb=b.pinned?1:0;if(pa!==pb)return pb-pa;return ts(b.lastSaved)-ts(a.lastSaved)});
- const lf=new Map((local.folders||[]).map(f=>[f.id,f])),rf=new Map((remote.folders||[]).map(f=>[f.id,f]));
- const fids=new Set([...lf.keys(),...rf.keys()]),folders=[];
- fids.forEach(id=>{const a=lf.get(id),b=rf.get(id);if(!a)folders.push(b);else if(!b)folders.push(a);else folders.push(ts(a.createdAt)>=ts(b.createdAt)?{...b,...a}:{...a,...b})});
- return{notes,folders,activeFolderId:local.activeFolderId||remote.activeFolderId||'all',activeNoteId:local.activeNoteId||remote.activeNoteId||null,isWordWrap:local.isWordWrap!==undefined?local.isWordWrap:remote.isWordWrap!==false,theme:local.theme||remote.theme||'dark'}}
-/* 偵測實質衝突：同一 note id 兩邊都有、內容不同，且兩邊都比「上次成功同步指紋」更新過 */
-function conflictSummary(local,remote){const ln=new Map((local.notes||[]).map(n=>[n.id,n])),rn=new Map((remote.notes||[]).map(n=>[n.id,n]));
- const both=[],onlyL=[],onlyR=[];
- new Set([...ln.keys(),...rn.keys()]).forEach(id=>{const a=ln.get(id),b=rn.get(id);
-  if(a&&b){const same=(a.title||'')===(b.title||'')&&(a.content||'')===(b.content||'')&&!!a.pinned===!!b.pinned&&(a.folderId||null)===(b.folderId||null);
-   if(!same)both.push({id,local:a,remote:b})}
-  else if(a&&!b)onlyL.push(a);else if(!a&&b)onlyR.push(b)});
- return{both,onlyL,onlyR,hasHard:both.length>0}}
-function fmtNoteLabel(n){const t=(n&&n.title||'無標題記事').trim()||'無標題記事';const d=n&&n.lastSaved?fmt(n.lastSaved):'';return d?`${t}（${d}）`:t}
-async function askConflict(local,remote,ctx){if(conflictOpen)return 'merge';
- conflictOpen=true;try{
-  const sum=conflictSummary(local,remote);
-  const lines=[];
-  if(sum.both.length){lines.push(`有 ${sum.both.length} 則筆記兩邊都改過：`);sum.both.slice(0,4).forEach(x=>{lines.push('· '+fmtNoteLabel(x.local)+' ↔ '+fmtNoteLabel(x.remote))});if(sum.both.length>4)lines.push(`· …另有 ${sum.both.length-4} 則`)}
-  if(sum.onlyL.length)lines.push(`僅本機有 ${sum.onlyL.length} 則`);
-  if(sum.onlyR.length)lines.push(`僅雲端有 ${sum.onlyR.length} 則`);
-  lines.push('');lines.push(ctx||'請選擇要保留的版本：');
-  const v=await dialog({title:'同步衝突',msg:lines.join('\n'),cancel:null,choices:[
-   {label:'保留本機',sub:'以這台裝置的資料覆寫雲端',value:'local'},
-   {label:'使用雲端',sub:'放棄本機未同步變更，改用雲端版本',value:'cloud'},
-   {label:'智慧合併',sub:'同 ID 取較新 lastSaved；兩邊獨有的都保留',value:'merge'}]});
-  return v||'merge'}finally{conflictOpen=false}}
-function adoptState(next,remoteMeta){const a=document.activeElement,editing=a===titleEl||ed.contains(a);
- const id=S.activeNoteId,fid=S.activeFolderId,t=titleEl.value,c2=ed.innerHTML,ec=$('editorContainer'),sc=ec?ec.scrollTop:0;
- apply(next);
- if(editing){S.activeNoteId=id;S.activeFolderId=fid;const n=S.notes.find(x=>x.id===id);if(n){n.title=t||n.title;n.content=c2;n.lastSaved=new Date().toISOString()}}
- else{if(S.notes.some(x=>x.id===id))S.activeNoteId=id;S.activeFolderId=fid}
- if(remoteMeta&&remoteMeta.updated_at)lastCloud=remoteMeta.updated_at;
- DB.set('state',S).catch(()=>{});
- if(editing){if(!$('noteSearch').value.trim())render()}
- else{const n=cur();if(n&&n.id===id&&n.content===ed.innerHTML&&n.title===titleEl.value)render();else{boot2();if(ec)ec.scrollTop=sc}}}
-async function pull(){const c=initSb();if(!c)return null;try{const{data,error}=await c.from('notepad_data').select('data,updated_at').eq('id',ROW_ID).maybeSingle();if(error||!data)return null;return data}catch(e){return null}}
-async function pushRaw(state){const c=initSb();if(!c)return false;const p={id:ROW_ID,data:state,updated_at:new Date().toISOString()},prev=lastCloud;lastCloud=p.updated_at;
- const{error}=await c.from('notepad_data').upsert(p,{onConflict:'id'});if(error){lastCloud=prev;return false}lastPushedFp=contentFp(state);localDirty=false;return true}
-async function push(){const c=initSb();if(!c||!online||syncing||conflictOpen)return;syncing=true;try{
-  if(typeof saveCur==='function')saveCur();
-  const localFp=contentFp(S);
-  const remote=await pull();
-  if(remote&&remote.data){
-   const remoteFp=contentFp(remote.data);
-   const remoteNewer=ts(remote.updated_at)>ts(lastCloud);
-   if(remoteFp===localFp){lastCloud=remote.updated_at||lastCloud;lastPushedFp=localFp;localDirty=false;status('已同步');return}
-   /* 雲端有我們尚未看過的變更，且本機也髒 → 衝突 */
-   if(remoteNewer&&remoteFp!==lastPushedFp&&(localDirty||(lastPushedFp&&localFp!==lastPushedFp))){
-    const sum=conflictSummary(S,remote.data);
-    let choice='merge';
-    if(sum.hasHard){status('發現同步衝突…');choice=await askConflict(S,remote.data,'推送前發現衝突。')}
-    if(choice==='cloud'){adoptState(remote.data,remote);localDirty=false;lastPushedFp=remoteFp;status('已改用雲端版本');toast('已改用雲端版本');return}
-    if(choice==='merge'){adoptState(mergeState(S,remote.data),remote);status('已合併，正在上傳…')}
-    /* local：不合併，直接用本機覆寫 */
-   }else if(remoteNewer&&remoteFp!==lastPushedFp&&!localDirty){
-    adoptState(remote.data,remote);lastPushedFp=remoteFp;status('已從雲端更新');return}
-  }
-  const ok=await pushRaw(S);status(ok?'已儲存至雲端':'已存本機（雲端失敗）')}catch(e){status('已存本機（雲端離線）')}finally{syncing=false}}
-async function applyRemote(r,opts){opts=opts||{};if(!r||!r.data||syncing||conflictOpen)return;
- if(sameTs(r.updated_at,lastCloud))return;
- const remoteFp=contentFp(r.data),localFp=contentFp(S);
- if(remoteFp===localFp){lastCloud=r.updated_at;lastPushedFp=localFp;localDirty=false;return}
- const dirty=localDirty||(lastPushedFp&&localFp!==lastPushedFp);
- if(!dirty){adoptState(r.data,r);lastPushedFp=remoteFp;if(!opts.silent)toast('已從雲端同步最新內容');return}
- const sum=conflictSummary(S,r.data);
- let choice='merge';
- if(sum.hasHard){status('發現同步衝突…');choice=await askConflict(S,r.data,'其他裝置已更新雲端。')}
- if(choice==='cloud'){adoptState(r.data,r);localDirty=false;lastPushedFp=remoteFp;toast('已改用雲端版本');return}
- if(choice==='merge'){adoptState(mergeState(S,r.data),r);toast('已合併雲端變更')}
- else{/* 保留本機：更新 lastCloud 避免重複彈窗，稍後 push 覆寫雲端 */lastCloud=r.updated_at;toast('已保留本機，稍後將覆寫雲端')}
- clearTimeout(cloudT);cloudT=setTimeout(push,500)}
-function realtime(){const c=initSb();if(!c)return;c.channel('np_main').on('postgres_changes',{event:'*',schema:'public',table:'notepad_data',filter:'id=eq.'+ROW_ID},p=>{applyRemote(p.new)}).subscribe()}
+async function pull(){const c=initSb();if(!c)return null;try{const{data,error}=await c.from('notepad_data').select('data,updated_at').eq('id',ROW_ID).maybeSingle();if(error||!data)return null;lastCloud=data.updated_at;return data}catch(e){return null}}
+async function push(){const c=initSb();if(!c||!online||syncing)return;syncing=true;try{const p={id:ROW_ID,data:S,updated_at:new Date().toISOString()},prev=lastCloud;lastCloud=p.updated_at;const{error}=await c.from('notepad_data').upsert(p,{onConflict:'id'});if(error){lastCloud=prev;status('已存本機（雲端失敗）')}else{status('已儲存至雲端')}}catch(e){status('已存本機（雲端離線）')}finally{syncing=false}}
+function realtime(){const c=initSb();if(!c)return;c.channel('np_main').on('postgres_changes',{event:'*',schema:'public',table:'notepad_data',filter:'id=eq.'+ROW_ID},p=>{
+ const r=p.new,sameT=(x,y)=>x&&y&&new Date(x).getTime()===new Date(y).getTime();if(!r||!r.data||sameT(r.updated_at,lastCloud)||syncing)return;lastCloud=r.updated_at;
+ const a=document.activeElement;
+ if(a===titleEl||ed.contains(a)){const id=S.activeNoteId,fid=S.activeFolderId,t=titleEl.value,c2=ed.innerHTML;apply(r.data);S.activeNoteId=id;S.activeFolderId=fid;const n=S.notes.find(x=>x.id===id);if(n){n.title=t||n.title;n.content=c2}DB.set('state',S);if(!$('noteSearch').value.trim())render();return}
+ const ec=$('editorContainer'),sc=ec.scrollTop,id=S.activeNoteId,fid=S.activeFolderId;apply(r.data);
+ if(S.notes.some(x=>x.id===id))S.activeNoteId=id;S.activeFolderId=fid;DB.set('state',S);
+ const n=cur();
+ if(n&&n.id===id&&n.content===ed.innerHTML&&n.title===titleEl.value)render();
+ else{boot2();ec.scrollTop=sc}
+ toast('已從雲端同步最新內容')}).subscribe()}
 addEventListener('online',()=>{online=true;push()});addEventListener('offline',()=>{online=false;status('離線（僅本機）')});
 
 /* Toast / dialog（取代 alert / confirm / prompt） */
@@ -616,7 +544,7 @@ function boot2(){theme();if(!S.notes.length)return newNote(false);if(!cur())S.ac
   try{const t=localStorage.getItem('np_theme');if(t)S.theme=t}catch(e){}
  }catch(e){console.error(e);toast('IndexedDB 無法使用')}
  boot2();status('載入中…');
- if(!window.PRELOADED_STATE&&online&&initSb()){const r=await pull();if(r&&r.data){const localFp=contentFp(S),remoteFp=contentFp(r.data),hasLocal=!!(S.notes&&S.notes.length);if(localFp!==remoteFp){if(hasLocal){const sum=conflictSummary(S,r.data);let choice='merge';if(sum.hasHard)choice=await askConflict(S,r.data,'啟動時本機與雲端資料不一致。');if(choice==='cloud'){apply(r.data);status('已從雲端載入')}else if(choice==='local'){status('保留本機，準備上傳…')}else{apply(mergeState(S,r.data));status('已合併雲端與本機')}DB.set('state',S);boot2();lastCloud=r.updated_at;lastPushedFp=contentFp(S);if(choice!=='cloud'){localDirty=true;await push()}else{localDirty=false}}else{apply(r.data);DB.set('state',S);boot2();lastCloud=r.updated_at;lastPushedFp=remoteFp;localDirty=false;status('已從雲端載入')}}else{lastCloud=r.updated_at;lastPushedFp=localFp;localDirty=false;status('已同步')}}else await push();realtime()}else status(window.PRELOADED_STATE?'獨立版（僅存本機）':online?'就緒（本機）':'離線（僅本機）');
+ if(!window.PRELOADED_STATE&&online&&initSb()){const r=await pull();if(r&&r.data){apply(r.data);DB.set('state',S);boot2();status('已從雲端載入')}else await push();realtime()}else status(window.PRELOADED_STATE?'獨立版（僅存本機）':online?'就緒（本機）':'離線（僅本機）');
  document.body.className='mode-list';
  if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
