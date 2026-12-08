@@ -247,12 +247,17 @@ function persist(){clearTimeout(saveT);saveT=setTimeout(()=>DB.set('state',S).ca
 /* Supabase sync */
 function initSb(){if(sb||!SUPABASE_URL||SUPABASE_KEY.startsWith('PASTE')||!window.supabase)return sb;sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);return sb}
 async function pull(){const c=initSb();if(!c)return null;try{const{data,error}=await c.from('notepad_data').select('data,updated_at').eq('id',ROW_ID).maybeSingle();if(error||!data)return null;lastCloud=data.updated_at;return data}catch(e){return null}}
-async function push(){const c=initSb();if(!c||!online||syncing)return;syncing=true;try{const p={id:ROW_ID,data:S,updated_at:new Date().toISOString()};const{error}=await c.from('notepad_data').upsert(p,{onConflict:'id'});if(error)status('已存本機（雲端失敗）');else{lastCloud=p.updated_at;status('已儲存至雲端')}}catch(e){status('已存本機（雲端離線）')}finally{syncing=false}}
+async function push(){const c=initSb();if(!c||!online||syncing)return;syncing=true;try{const p={id:ROW_ID,data:S,updated_at:new Date().toISOString()},prev=lastCloud;lastCloud=p.updated_at;const{error}=await c.from('notepad_data').upsert(p,{onConflict:'id'});if(error){lastCloud=prev;status('已存本機（雲端失敗）')}else{status('已儲存至雲端')}}catch(e){status('已存本機（雲端離線）')}finally{syncing=false}}
 function realtime(){const c=initSb();if(!c)return;c.channel('np_main').on('postgres_changes',{event:'*',schema:'public',table:'notepad_data',filter:'id=eq.'+ROW_ID},p=>{
- const r=p.new;if(!r||!r.data||(r.updated_at&&r.updated_at===lastCloud))return;lastCloud=r.updated_at;
+ const r=p.new,sameT=(x,y)=>x&&y&&new Date(x).getTime()===new Date(y).getTime();if(!r||!r.data||sameT(r.updated_at,lastCloud)||syncing)return;lastCloud=r.updated_at;
  const a=document.activeElement;
- if(a===titleEl||ed.contains(a)){const id=S.activeNoteId,t=titleEl.value,c2=ed.innerHTML;apply(r.data);S.activeNoteId=id;const n=S.notes.find(x=>x.id===id);if(n){n.title=t||n.title;n.content=c2}DB.set('state',S);if(!$('noteSearch').value.trim())render();return}
- apply(r.data);DB.set('state',S);boot2();toast('已從雲端同步最新內容')}).subscribe()}
+ if(a===titleEl||ed.contains(a)){const id=S.activeNoteId,fid=S.activeFolderId,t=titleEl.value,c2=ed.innerHTML;apply(r.data);S.activeNoteId=id;S.activeFolderId=fid;const n=S.notes.find(x=>x.id===id);if(n){n.title=t||n.title;n.content=c2}DB.set('state',S);if(!$('noteSearch').value.trim())render();return}
+ const ec=$('editorContainer'),sc=ec.scrollTop,id=S.activeNoteId,fid=S.activeFolderId;apply(r.data);
+ if(S.notes.some(x=>x.id===id))S.activeNoteId=id;S.activeFolderId=fid;DB.set('state',S);
+ const n=cur();
+ if(n&&n.id===id&&n.content===ed.innerHTML&&n.title===titleEl.value)render();
+ else{boot2();ec.scrollTop=sc}
+ toast('已從雲端同步最新內容')}).subscribe()}
 addEventListener('online',()=>{online=true;push()});addEventListener('offline',()=>{online=false;status('離線（僅本機）')});
 
 /* Toast / dialog（取代 alert / confirm / prompt） */
@@ -391,13 +396,18 @@ ed.addEventListener('paste',e=>{const cd=e.clipboardData;for(const it of cd.item
 $('imageUpload').onchange=e=>{if(e.target.files[0])insertImg(e.target.files[0]);e.target.value=''};
 let lastRange=null;
 document.addEventListener('selectionchange',()=>{const s=getSelection();if(s.rangeCount&&ed.contains(s.anchorNode))lastRange=s.getRangeAt(0).cloneRange()});
-function restoreCaret(){ed.focus();const s=getSelection();s.removeAllRanges();
+let imgScroll=0;
+$('formatBar').addEventListener('pointerdown',e=>{if(e.target.closest('.image-btn'))imgScroll=$('editorContainer').scrollTop});
+function restoreCaret(){ed.focus({preventScroll:true});const s=getSelection();s.removeAllRanges();
  if(lastRange&&ed.contains(lastRange.startContainer)&&ed.contains(lastRange.endContainer))s.addRange(lastRange);
  else{const r=document.createRange();r.selectNodeContents(ed);r.collapse(false);s.addRange(r)}}
 function insertImg(file){const r=new FileReader();r.onload=ev=>{const im=new Image();im.onload=()=>{let w=im.width,h=im.height;const m=1200;if(w>m||h>m){if(w>h){h=Math.round(h*m/w);w=m}else{w=Math.round(w*m/h);h=m}}
  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),png=/png|webp|gif/i.test(file.type||'');if(!png){x.fillStyle='#fff';x.fillRect(0,0,w,h)}x.drawImage(im,0,0,w,h);
  let alpha=false;if(png)try{const d=x.getImageData(0,0,Math.min(w,64),Math.min(h,64)).data;for(let i=3;i<d.length;i+=4)if(d[i]<250){alpha=true;break}}catch(_){alpha=true}
- restoreCaret();document.execCommand('insertHTML',false,`<img src="${c.toDataURL(alpha?'image/png':'image/jpeg',.8)}" alt="">`);onInput();toast('已成功插入圖片')};im.src=ev.target.result};r.readAsDataURL(file)}
+ const ec=$('editorContainer');restoreCaret();ec.scrollTop=imgScroll;
+ document.execCommand('insertHTML',false,`<img id="__newimg" src="${c.toDataURL(alpha?'image/png':'image/jpeg',.8)}" alt="">`);
+ const ni=$('__newimg');if(ni){ni.removeAttribute('id');const go=()=>ni.scrollIntoView({block:'center'});go();if(!ni.complete)ni.addEventListener('load',go,{once:true});setTimeout(go,200)}
+ onInput();toast('已成功插入圖片')};im.src=ev.target.result};r.readAsDataURL(file)}
 ed.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.href){open(a.href,'_blank','noopener');return}
  if(e.target.tagName==='IMG'){hideImg();selImg=e.target;selImg.classList.add('sel');const ir=selImg.getBoundingClientRect(),ec=$('editorContainer'),cr=ec.getBoundingClientRect(),o=$('imgOverlay');
   o.style.display='flex';o.style.top=Math.max(0,ir.top-cr.top+ec.scrollTop-48)+'px';o.style.left=Math.max(4,Math.min(ir.left-cr.left,ec.clientWidth-o.offsetWidth-4))+'px'}else hideImg()});
