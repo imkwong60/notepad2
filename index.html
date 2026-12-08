@@ -83,6 +83,7 @@ mark{background:#fde047;color:#111;border-radius:4px;padding:0 2px}
 .checklist-item.checked .checklist-text{text-decoration:line-through;opacity:.5}
 .checklist-text:empty:before{content:attr(data-placeholder);color:var(--mut)}
 #imgOverlay{position:absolute;display:none;gap:4px;padding:5px;border-radius:var(--r);z-index:20;background:rgba(18,22,48,.97);border-color:rgba(255,255,255,.28);box-shadow:0 10px 30px rgba(0,0,0,.55);color:#e8ecff}
+#imgOverlay.mtop{position:fixed;top:calc(var(--st) + 10px);left:calc(var(--sl) + 12px);right:auto;max-width:calc(100vw - 24px - var(--sl) - var(--sr));flex-wrap:wrap;z-index:90}
 #imgOverlay .btn{height:30px;min-width:46px;padding:0 12px;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.18);color:#e8ecff}
 #imgOverlay .btn:hover{background:rgba(255,255,255,.24)}
 #imgOverlay .btn.danger{color:#ff8a9b}
@@ -397,8 +398,10 @@ function insertImg(file){const r=new FileReader();r.onload=ev=>{const im=new Ima
  restoreCaret();document.execCommand('insertHTML',false,`<img src="${c.toDataURL(alpha?'image/png':'image/jpeg',.8)}" alt="">`);onInput();toast('已成功插入圖片')};im.src=ev.target.result};r.readAsDataURL(file)}
 ed.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.href){open(a.href,'_blank','noopener');return}
  if(e.target.tagName==='IMG'){hideImg();selImg=e.target;selImg.classList.add('sel');const ir=selImg.getBoundingClientRect(),ec=$('editorContainer'),cr=ec.getBoundingClientRect(),o=$('imgOverlay');
-  o.style.display='flex';o.style.top=Math.max(0,ir.top-cr.top+ec.scrollTop-48)+'px';o.style.left=Math.max(4,Math.min(ir.left-cr.left,ec.clientWidth-o.offsetWidth-4))+'px'}else hideImg()});
+  if(MOBILE()){if(o.parentElement!==document.body)document.body.appendChild(o);o.classList.add('mtop');o.style.top='';o.style.left='';o.style.display='flex'}
+  else{if(o.parentElement!==ec)ec.appendChild(o);o.classList.remove('mtop');o.style.display='flex';o.style.top=Math.max(0,ir.top-cr.top+ec.scrollTop-48)+'px';o.style.left=Math.max(4,Math.min(ir.left-cr.left,ec.clientWidth-o.offsetWidth-4))+'px'}}else hideImg()});
 function hideImg(){if(selImg){selImg.classList.remove('sel');selImg=null}$('imgOverlay').style.display='none'}
+$('imgOverlay').onmousedown=e=>e.preventDefault();
 $('imgOverlay').onclick=e=>{const b=e.target.closest('button');if(!b||!selImg)return;if(b.id==='imgDel'){selImg.remove();toast('已刪除圖片')}else selImg.style.width=b.dataset.size;hideImg();onInput()};
 
 /* Find & replace */
