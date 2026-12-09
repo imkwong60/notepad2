@@ -624,7 +624,7 @@ function restoreCaret(){
  const r=document.createRange();r.selectNodeContents(ed);r.collapse(false);s.addRange(r);
 }
 
-/* 壓縮圖片：限制邊長 + JPEG 品質，大幅減少 base64 體積 */
+/* 壓縮圖片：限制邊長 + JPEG 品質；同時回傳 Blob 方便上傳 Storage */
 function compressImage(file){return new Promise((ok,no)=>{
  const r=new FileReader();
  r.onerror=()=>no(new Error('讀取失敗'));
@@ -643,24 +643,48 @@ function compressImage(file){return new Promise((ok,no)=>{
    let alpha=false;
    if(isPng){try{const d=x.getImageData(0,0,Math.min(w,48),Math.min(h,48)).data;for(let i=3;i<d.length;i+=4)if(d[i]<250){alpha=true;break}}catch(_){alpha=true}}
    /* 有透明通道才保留 PNG，其餘一律 JPEG 以節省空間 */
-   let dataUrl,bytes;
+   const finish=(blob,mime,q)=>{
+    const bytes=blob.size;
+    const fr=new FileReader();
+    fr.onload=()=>ok({dataUrl:fr.result,blob,bytes,w,h,mime,ext:mime==='image/png'?'png':'jpg'});
+    fr.onerror=()=>no(new Error('讀取壓縮結果失敗'));
+    fr.readAsDataURL(blob);
+   };
    if(alpha){
-    dataUrl=c.toDataURL('image/png');
-    bytes=Math.round((dataUrl.length-22)*0.75);
+    c.toBlob(b=>{if(!b)return no(new Error('壓縮失敗'));finish(b,'image/png')},'image/png');
    }else{
     let q=0.72;
-    dataUrl=c.toDataURL('image/jpeg',q);
-    bytes=Math.round((dataUrl.length-22)*0.75);
-    /* 仍偏大就再壓 */
-    if(bytes>450*1024){q=0.58;dataUrl=c.toDataURL('image/jpeg',q);bytes=Math.round((dataUrl.length-22)*0.75)}
-    if(bytes>280*1024){q=0.48;dataUrl=c.toDataURL('image/jpeg',q);bytes=Math.round((dataUrl.length-22)*0.75)}
+    const tryQ=qq=>c.toBlob(b=>{
+     if(!b)return no(new Error('壓縮失敗'));
+     if(b.size>450*1024&&qq>0.58)return tryQ(0.58);
+     if(b.size>280*1024&&qq>0.48)return tryQ(0.48);
+     finish(b,'image/jpeg',qq);
+    },'image/jpeg',qq);
+    tryQ(q);
    }
-   ok({dataUrl,bytes,w,h});
   };
   im.src=ev.target.result;
  };
  r.readAsDataURL(file);
 })}
+
+const PHOTO_BUCKET='photos';
+/** 上傳到 Supabase Storage photos bucket，成功回傳 public URL，失敗回 null */
+async function uploadPhoto(blob,ext,mime){
+ const c=initSb();
+ if(!c||!online)return null;
+ const name='np/'+Date.now()+'_'+Math.random().toString(36).slice(2,10)+'.'+(ext||'jpg');
+ try{
+  const{data,error}=await c.storage.from(PHOTO_BUCKET).upload(name,blob,{
+   contentType:mime||(ext==='png'?'image/png':'image/jpeg'),
+   cacheControl:'31536000',
+   upsert:false
+  });
+  if(error){console.warn('storage upload',error);return null}
+  const{data:u}=c.storage.from(PHOTO_BUCKET).getPublicUrl(data.path);
+  return u&&u.publicUrl||null;
+ }catch(e){console.warn('storage upload',e);return null}
+}
 
 async function insertImg(file){
  if(!file||!file.type.startsWith('image/'))return toast('請選擇圖片檔');
@@ -668,14 +692,22 @@ async function insertImg(file){
  const savedScroll=typeof imgScroll==='number'?imgScroll:ec.scrollTop;
  toast('正在壓縮圖片…');
  try{
-  const {dataUrl,bytes}=await compressImage(file);
+  const {dataUrl,blob,bytes,mime,ext}=await compressImage(file);
+  let src=dataUrl;
+  let viaCloud=false;
+  if(online&&initSb()){
+   toast('正在上傳至雲端…');
+   const url=await uploadPhoto(blob,ext,mime);
+   if(url){src=url;viaCloud=true}
+  }
   /* 還原插入點：手機選相後 selection 通常已丟，用開檔前記住的 range */
   restoreCaret();
   ec.scrollTop=savedScroll;
-  document.execCommand('insertHTML',false,`<img id="__newimg" src="${dataUrl}" alt="">`);
+  document.execCommand('insertHTML',false,`<img id="__newimg" src="${src}" alt="">`);
   const ni=$('__newimg');
   if(ni){
    ni.removeAttribute('id');
+   if(viaCloud)ni.dataset.storage='1';
    /* 捲動到插入位置附近（唔強制置中，避免感覺「行數錯位」） */
    const place=()=>{try{
     const top=ni.offsetTop,viewH=ec.clientHeight,imgH=ni.offsetHeight||120;
@@ -690,7 +722,7 @@ async function insertImg(file){
   }
   onInput();
   const kb=Math.max(1,Math.round(bytes/1024));
-  toast('已插入圖片（約 '+kb+' KB）');
+  toast(viaCloud?('已上傳並插入圖片（約 '+kb+' KB）'):('已插入圖片（本機約 '+kb+' KB）'));
  }catch(err){
   console.error(err);
   toast('插入圖片失敗：'+(err.message||'未知錯誤'));
@@ -709,7 +741,18 @@ ed.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.href){open
  }else hideImg()});
 function hideImg(){if(selImg){selImg.classList.remove('sel');selImg=null}$('imgOverlay').style.display='none'}
 $('imgOverlay').onmousedown=e=>e.preventDefault();
-$('imgOverlay').onclick=e=>{const b=e.target.closest('button');if(!b||!selImg)return;if(b.id==='imgDel'){selImg.remove();toast('已刪除圖片')}else selImg.style.width=b.dataset.size;hideImg();onInput()};
+$('imgOverlay').onclick=e=>{const b=e.target.closest('button');if(!b||!selImg)return;if(b.id==='imgDel'){
+  const src=selImg.src||'';
+  selImg.remove();toast('已刪除圖片');
+  /* 若係 Storage public URL，順便刪雲端檔（失敗唔影響） */
+  try{
+   const c=initSb();
+   if(c&&src.includes('/storage/v1/object/public/'+PHOTO_BUCKET+'/')){
+    const path=src.split('/storage/v1/object/public/'+PHOTO_BUCKET+'/')[1];
+    if(path)c.storage.from(PHOTO_BUCKET).remove([decodeURIComponent(path.split('?')[0])]).catch(()=>{});
+   }
+  }catch(_){}
+ }else selImg.style.width=b.dataset.size;hideImg();onInput()};
 
 /* Find & replace */
 const tnodes=()=>{const a=[],w=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode())a.push(n);return a};
