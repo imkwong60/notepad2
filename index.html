@@ -484,39 +484,112 @@ ed.addEventListener('paste',e=>{const cd=e.clipboardData;for(const it of cd.item
   document.execCommand('insertHTML',false,h)}
  else if(/^https?:\/\/\S+$/i.test(text.trim()))document.execCommand('insertHTML',false,`<a href="${esc(text.trim())}" target="_blank">${esc(text.trim())}</a>`);
  else document.execCommand('insertText',false,text.replace(/\r\n?/g,'\n').replace(/\n+$/,''));fixHl();onInput()});
+/* 圖片插入：游標位置（手機開檔前會丟 selection，要先記住） */
+let lastRange=null,savedImgRange=null,imgScroll=0;
+document.addEventListener('selectionchange',()=>{
+ const s=getSelection();
+ if(s.rangeCount&&ed.contains(s.anchorNode))lastRange=s.getRangeAt(0).cloneRange();
+});
+function captureImgCaret(){
+ const ec=$('editorScroll')||$('editorContainer');
+ imgScroll=ec.scrollTop;
+ try{
+  const s=getSelection();
+  if(s.rangeCount&&ed.contains(s.anchorNode))savedImgRange=s.getRangeAt(0).cloneRange();
+  else if(lastRange&&ed.contains(lastRange.startContainer))savedImgRange=lastRange.cloneRange();
+ }catch(_){}
+}
+$('formatBar').addEventListener('pointerdown',e=>{if(e.target.closest('.image-btn'))captureImgCaret()});
+$('formatBar').addEventListener('touchstart',e=>{if(e.target.closest('.image-btn'))captureImgCaret()},{passive:true});
+$('imageUpload').addEventListener('click',captureImgCaret);
 $('imageUpload').onchange=e=>{if(e.target.files[0])insertImg(e.target.files[0]);e.target.value=''};
-let lastRange=null;
-document.addEventListener('selectionchange',()=>{const s=getSelection();if(s.rangeCount&&ed.contains(s.anchorNode))lastRange=s.getRangeAt(0).cloneRange()});
-let imgScroll=0;
-const captureImgScroll=()=>{imgScroll=($('editorScroll')||$('editorContainer')).scrollTop};
-$('formatBar').addEventListener('pointerdown',e=>{if(e.target.closest('.image-btn'))captureImgScroll()});
-$('formatBar').addEventListener('click',e=>{if(e.target.closest('.image-btn'))captureImgScroll()});
-/* iOS 檔案選擇器開啟前再抓一次 */
-$('imageUpload').addEventListener('click',captureImgScroll);
-function restoreCaret(){try{ed.focus({preventScroll:true})}catch(_){ed.focus()}
+
+function restoreCaret(){
+ try{ed.focus({preventScroll:true})}catch(_){ed.focus()}
  const s=getSelection();s.removeAllRanges();
- if(lastRange&&ed.contains(lastRange.startContainer)&&ed.contains(lastRange.endContainer)){try{s.addRange(lastRange)}catch(_){}}
- else{const r=document.createRange();r.selectNodeContents(ed);r.collapse(false);s.addRange(r)}}
-function insertImg(file){const ec=$('editorScroll')||$('editorContainer');const savedScroll=typeof imgScroll==='number'?imgScroll:ec.scrollTop;const r=new FileReader();r.onload=ev=>{const im=new Image();im.onload=()=>{let w=im.width,h=im.height;const m=1200;if(w>m||h>m){if(w>h){h=Math.round(h*m/w);w=m}else{w=Math.round(w*m/h);h=m}}
- const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),png=/png|webp|gif/i.test(file.type||'');if(!png){x.fillStyle='#fff';x.fillRect(0,0,w,h)}x.drawImage(im,0,0,w,h);
- let alpha=false;if(png)try{const d=x.getImageData(0,0,Math.min(w,64),Math.min(h,64)).data;for(let i=3;i<d.length;i+=4)if(d[i]<250){alpha=true;break}}catch(_){alpha=true}
- /* 還原游標但不觸發 iOS 捲動到頂 */
- restoreCaret();
- ec.scrollTop=savedScroll;
- document.execCommand('insertHTML',false,`<img id="__newimg" src="${c.toDataURL(alpha?'image/png':'image/jpeg',.8)}" alt="">`);
- const ni=$('__newimg');
- if(ni){ni.removeAttribute('id');
-  const place=()=>{try{
-   const top=ni.offsetTop,viewH=ec.clientHeight,imgH=ni.offsetHeight||120;
-   /* 把圖片置於可視區中央，避免跳回頂部 */
-   const target=Math.max(0,top-(viewH-imgH)/2);
-   ec.scrollTop=target;
-  }catch(_){ec.scrollTop=savedScroll}};
-  place();
-  if(!ni.complete)ni.addEventListener('load',()=>requestAnimationFrame(place),{once:true});
-  requestAnimationFrame(()=>requestAnimationFrame(place));
-  setTimeout(place,120);setTimeout(place,350)}
- onInput();toast('已成功插入圖片')};im.src=ev.target.result};r.readAsDataURL(file)}
+ const tryRange=r=>{
+  if(!r)return false;
+  try{
+   if(!ed.contains(r.startContainer)||!ed.contains(r.endContainer))return false;
+   s.addRange(r);return true;
+  }catch(_){return false}
+ };
+ if(tryRange(savedImgRange)||tryRange(lastRange))return;
+ const r=document.createRange();r.selectNodeContents(ed);r.collapse(false);s.addRange(r);
+}
+
+/* 壓縮圖片：限制邊長 + JPEG 品質，大幅減少 base64 體積 */
+function compressImage(file){return new Promise((ok,no)=>{
+ const r=new FileReader();
+ r.onerror=()=>no(new Error('讀取失敗'));
+ r.onload=ev=>{
+  const im=new Image();
+  im.onerror=()=>no(new Error('圖片無法解碼'));
+  im.onload=()=>{
+   let w=im.width,h=im.height;
+   const maxSide=MOBILE()?960:1080;
+   if(w>maxSide||h>maxSide){if(w>h){h=Math.round(h*maxSide/w);w=maxSide}else{w=Math.round(w*maxSide/h);h=maxSide}}
+   const c=document.createElement('canvas');c.width=w;c.height=h;
+   const x=c.getContext('2d');
+   const isPng=/png|webp|gif/i.test(file.type||'');
+   if(!isPng){x.fillStyle='#fff';x.fillRect(0,0,w,h)}
+   x.drawImage(im,0,0,w,h);
+   let alpha=false;
+   if(isPng){try{const d=x.getImageData(0,0,Math.min(w,48),Math.min(h,48)).data;for(let i=3;i<d.length;i+=4)if(d[i]<250){alpha=true;break}}catch(_){alpha=true}}
+   /* 有透明通道才保留 PNG，其餘一律 JPEG 以節省空間 */
+   let dataUrl,bytes;
+   if(alpha){
+    dataUrl=c.toDataURL('image/png');
+    bytes=Math.round((dataUrl.length-22)*0.75);
+   }else{
+    let q=0.72;
+    dataUrl=c.toDataURL('image/jpeg',q);
+    bytes=Math.round((dataUrl.length-22)*0.75);
+    /* 仍偏大就再壓 */
+    if(bytes>450*1024){q=0.58;dataUrl=c.toDataURL('image/jpeg',q);bytes=Math.round((dataUrl.length-22)*0.75)}
+    if(bytes>280*1024){q=0.48;dataUrl=c.toDataURL('image/jpeg',q);bytes=Math.round((dataUrl.length-22)*0.75)}
+   }
+   ok({dataUrl,bytes,w,h});
+  };
+  im.src=ev.target.result;
+ };
+ r.readAsDataURL(file);
+})}
+
+async function insertImg(file){
+ if(!file||!file.type.startsWith('image/'))return toast('請選擇圖片檔');
+ const ec=$('editorScroll')||$('editorContainer');
+ const savedScroll=typeof imgScroll==='number'?imgScroll:ec.scrollTop;
+ toast('正在壓縮圖片…');
+ try{
+  const {dataUrl,bytes}=await compressImage(file);
+  /* 還原插入點：手機選相後 selection 通常已丟，用開檔前記住的 range */
+  restoreCaret();
+  ec.scrollTop=savedScroll;
+  document.execCommand('insertHTML',false,`<img id="__newimg" src="${dataUrl}" alt="">`);
+  const ni=$('__newimg');
+  if(ni){
+   ni.removeAttribute('id');
+   /* 捲動到插入位置附近（唔強制置中，避免感覺「行數錯位」） */
+   const place=()=>{try{
+    const top=ni.offsetTop,viewH=ec.clientHeight,imgH=ni.offsetHeight||120;
+    const target=Math.max(0,top-Math.min(80,viewH*0.15));
+    if(top<imgScroll||top+imgH>imgScroll+viewH)ec.scrollTop=target;
+    else ec.scrollTop=savedScroll;
+   }catch(_){ec.scrollTop=savedScroll}};
+   place();
+   if(!ni.complete)ni.addEventListener('load',()=>requestAnimationFrame(place),{once:true});
+   requestAnimationFrame(()=>requestAnimationFrame(place));
+   setTimeout(place,80);
+  }
+  onInput();
+  const kb=Math.max(1,Math.round(bytes/1024));
+  toast('已插入圖片（約 '+kb+' KB）');
+ }catch(err){
+  console.error(err);
+  toast('插入圖片失敗：'+(err.message||'未知錯誤'));
+ }
+}
 ed.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.href){open(a.href,'_blank','noopener');return}
  if(e.target.tagName==='IMG'){hideImg();selImg=e.target;selImg.classList.add('sel');
   const ir=selImg.getBoundingClientRect(),ec=$('editorContainer'),cr=ec.getBoundingClientRect(),o=$('imgOverlay');
