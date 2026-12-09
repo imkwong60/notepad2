@@ -22,8 +22,8 @@
 --ease:cubic-bezier(.34,1.2,.64,1);--ease-out:cubic-bezier(.4,0,.2,1);color-scheme:dark}
 :root.light{--bg1:#f4f6ff;--bg2:#e4ebff;--bg3:#e8f3ff;--tx:#161b33;--mut:#5b6590;--acc:#2f6bff;--gl:rgba(255,255,255,.82);--gl2:rgba(255,255,255,.94);--bd:rgba(255,255,255,.95);--sh:0 10px 40px rgba(80,70,140,.16);color-scheme:light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg1);color:var(--tx);font:15px/1.5 -apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif}
-body{background:radial-gradient(900px 600px at 10% -10%,var(--bg2),transparent 60%),radial-gradient(800px 600px at 100% 110%,var(--bg3),transparent 60%),var(--bg1);background-attachment:fixed}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg1);color:var(--tx);font:15px/1.5 -apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;overscroll-behavior:none;touch-action:manipulation}
+body{background:radial-gradient(900px 600px at 10% -10%,var(--bg2),transparent 60%),radial-gradient(800px 600px at 100% 110%,var(--bg3),transparent 60%),var(--bg1);background-attachment:scroll}
 body::before{content:"";position:fixed;inset:-10%;width:120%;height:120%;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");opacity:.04;pointer-events:none;z-index:0}
 #app,#toasts,.overlay,.sheet,.sheet-backdrop,.fab{position:relative;z-index:1}
 .hidden{display:none!important}
@@ -53,10 +53,10 @@ body::before{content:"";position:fixed;inset:-10%;width:120%;height:120%;backgro
 .pill{position:relative;z-index:1;height:32px;padding:0 14px;border-radius:var(--r);border:0;background:none;color:var(--mut);font:600 13px inherit;font-family:inherit;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;transition:color .3s}
 .pill.act{color:#fff}.pill small{opacity:.7;font-weight:500}
 .pill .x{opacity:.7;font-size:12px;padding:0 2px}
-#notesList{flex:1;overflow-y:auto;padding:6px 0 calc(var(--sb) + 80px);-webkit-overflow-scrolling:touch}
-.note{display:flex;align-items:center;gap:6px;padding:10px 12px;margin-bottom:8px;border-radius:20px;cursor:pointer;transition:transform .2s var(--ease-out),border-color .2s,background .2s}
+#notesList{flex:1;overflow-y:auto;padding:6px 0 calc(var(--sb) + 80px);-webkit-overflow-scrolling:touch;touch-action:pan-y;-webkit-user-select:none;user-select:none}
+.note{display:flex;align-items:center;gap:6px;padding:10px 12px;margin-bottom:8px;border-radius:20px;cursor:pointer;-webkit-user-drag:none;user-select:none;touch-action:pan-y;transition:transform .2s var(--ease-out),border-color .2s,background .2s}
 .note.act{border-color:var(--acc);background:var(--gl2)}
-.note:hover{transform:translateX(2px)}
+.note:hover{transform:none}@media (hover:hover) and (pointer:fine){.note:hover{transform:translateX(2px)}}
 .note .m{flex:1;min-width:0}.note h3{margin:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .note p{margin:2px 0 0;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .note .grip{color:var(--mut);opacity:0;cursor:grab;font-size:13px;transition:opacity .2s;margin-right:-2px}
@@ -144,16 +144,21 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
 @media (max-width:899px){
  .only-desktop,.desk-only{display:none!important}.only-mobile{display:inline-flex}
  #app{display:block;position:relative;overflow:hidden}
- #listPane,#editorPane{position:absolute;inset:var(--st) 0 0 0;width:auto;padding:12px calc(12px + var(--sr)) 0 calc(12px + var(--sl));transition:transform .4s var(--ease),opacity .4s var(--ease),visibility .4s}
+ #listPane,#editorPane{position:absolute;inset:var(--st) 0 0 0;width:auto;padding:12px calc(12px + var(--sr)) 0 calc(12px + var(--sl));transition:transform .32s var(--ease-out),opacity .28s var(--ease-out),visibility .28s;overscroll-behavior:none;-webkit-overflow-scrolling:auto}
  #editorPane{transform:translateX(100%);opacity:0;visibility:hidden;padding-bottom:calc(64px + var(--sb))!important}
  body.mode-editor #editorPane{transform:none;opacity:1;visibility:visible}
- body.mode-editor #listPane{transform:translateX(-30%);opacity:0;visibility:hidden}
+ body.mode-editor #listPane{transform:translateX(-22%);opacity:0;visibility:hidden}
+ #notesList,#editorScroll{overscroll-behavior-y:contain;touch-action:pan-y}
+ #editorContainer.paper{touch-action:pan-y;overscroll-behavior:none}
  #imgOverlay{flex-wrap:wrap}
  #editorPane>header{order:-2}
  #formatWrap{order:99;position:fixed;left:0;right:0;bottom:0;z-index:60;padding:8px calc(12px + var(--sr)) calc(8px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(to top,var(--bg1) 55%,transparent);pointer-events:none;transition:transform .15s linear}
  #formatWrap #formatBar{pointer-events:auto;box-shadow:var(--sh);-webkit-mask-image:linear-gradient(to right,transparent,black 4%,black 96%,transparent);mask-image:linear-gradient(to right,transparent,black 4%,black 96%,transparent)}
  #formatBar{box-shadow:var(--sh)}
  body.mode-list #formatWrap{visibility:hidden;pointer-events:none}
+ .note{cursor:default;-webkit-user-drag:none}
+ .note.drag{opacity:1;transform:none}
+
 }
 @media (min-width:900px){#btnBack,#btnNew,#btnMore{display:none}.sheet,.sheet-backdrop{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}
@@ -214,7 +219,7 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
     <button class="btn icon" type="button" data-cmd="hiliteColor" data-val="#bbf7d0" style="background:#bbf7d0;color:#111">螢</button><span class="sep"></span>
     <button class="btn icon" type="button" data-cmd="justifyLeft">⇤</button><button class="btn icon" type="button" data-cmd="justifyCenter">↔</button><button class="btn icon" type="button" data-cmd="justifyRight">⇥</button><span class="sep"></span>
     <button class="btn icon" type="button" data-act="check" title="待辦清單"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5l1.8 1.8 3.2-3.6"/><path d="M3.5 15.5l1.8 1.8 3.2-3.6"/><path d="M13 7h8"/><path d="M13 16h8"/></svg></button><button class="btn icon" type="button" data-act="link">🔗</button>
-    <label class="btn icon image-btn" title="插入圖片"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><input type="file" id="imageUpload" accept="image/*" capture="environment"></label>
+    <label class="btn icon image-btn" title="插入圖片"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><input type="file" id="imageUpload" accept="image/*"></label>
     <button class="btn icon" type="button" data-act="wrap" id="btnWrap">↵</button><span class="sep"></span>
     <button class="btn" type="button" data-cmd="removeFormat">清除格式</button>
    </div>
@@ -363,11 +368,17 @@ function render(animate){renderFolders();const q=$('noteSearch').value.toLowerCa
   L.appendChild(el)})}
 $('notesList').onclick=e=>{const el=e.target.closest('.note');if(!el)return;const id=el.dataset.id,a=e.target.closest('[data-a]');
  if(a){e.stopPropagation();({move:()=>moveNote(id),pin:()=>pinNote(id),del:()=>delNote(id)})[a.dataset.a]();return}switchNote(id)};
-$('notesList').ondragstart=e=>{const el=e.target.closest('.note');if(el){dragId=el.dataset.id;el.classList.add('drag')}};
-$('notesList').ondragend=e=>{e.target.classList&&e.target.classList.remove('drag')};
-$('notesList').ondragover=e=>e.preventDefault();
-$('notesList').ondrop=e=>{e.preventDefault();const el=e.target.closest('.note');if(!el||!dragId||el.dataset.id===dragId)return;
- const i=S.notes.findIndex(n=>n.id===dragId),it=S.notes.splice(i,1)[0],j=S.notes.findIndex(n=>n.id===el.dataset.id);S.notes.splice(j,0,it);dragId=null;render();persist();toast('筆記順序已調整')};
+$('notesList').ondragstart=e=>{
+ if(MOBILE()||matchMedia('(pointer:coarse)').matches){e.preventDefault();return}
+ const el=e.target.closest('.note');if(!el||!el.draggable){e.preventDefault();return}
+ dragId=el.dataset.id;el.classList.add('drag')};
+$('notesList').ondragend=e=>{e.target.classList&&e.target.classList.remove('drag');dragId=null};
+$('notesList').ondragover=e=>{if(MOBILE()||!dragId)return;e.preventDefault()};
+$('notesList').ondrop=e=>{
+ e.preventDefault();if(MOBILE()||!dragId)return;
+ const el=e.target.closest('.note');if(!el||el.dataset.id===dragId)return;
+ const i=S.notes.findIndex(n=>n.id===dragId),it=S.notes.splice(i,1)[0],j=S.notes.findIndex(n=>n.id===el.dataset.id);
+ S.notes.splice(j,0,it);dragId=null;render();persist();toast('筆記順序已調整')};
 $('noteSearch').oninput=(()=>{let t;return()=>{clearTimeout(t);t=setTimeout(render,180)}})();
 
 /* Notes */
@@ -615,18 +626,28 @@ $('btnMore').onclick=()=>sheet(true);$('sheetBackdrop').onclick=()=>sheet(false)
 $('sheet').onclick=e=>{const b=e.target.closest('[data-sheet]');if(!b)return;sheet(false);setTimeout(()=>({pin:()=>pinNote(),move:()=>moveNote(),export:openExport,import:()=>$('fileImport').click(),clear:clearNote,delete:()=>delNote(),close:()=>{}})[b.dataset.sheet](),250)};
 
 
-/* Edge swipe back (mobile) */
+/* Edge swipe back (mobile)：需由左緣開始，水平明顯大於垂直，鬆手後才返回 */
 (function(){
- let x0=0,y0=0,tracking=false;
+ let x0=0,y0=0,tracking=false,armed=false;
+ const EDGE=18, MIN_DX=120, MAX_DY_RATIO=0.45;
  document.addEventListener('touchstart',e=>{
-  if(!MOBILE()||document.body.className!=='mode-editor')return;
-  const t=e.touches[0];if(t.clientX>28)return;x0=t.clientX;y0=t.clientY;tracking=true;
+  if(!MOBILE()||!document.body.classList.contains('mode-editor'))return;
+  const t=e.touches[0];
+  if(t.clientX>EDGE)return;
+  x0=t.clientX;y0=t.clientY;tracking=true;armed=false;
  },{passive:true});
  document.addEventListener('touchmove',e=>{
-  if(!tracking)return;const t=e.touches[0];if(Math.abs(t.clientY-y0)>40){tracking=false;return}
-  if(t.clientX-x0>72){tracking=false;haptic(12);$('btnBack').click()}
+  if(!tracking)return;
+  const t=e.touches[0],dx=t.clientX-x0,dy=Math.abs(t.clientY-y0);
+  /* 垂直滑動為主 → 取消，避免同列表／編輯捲動衝突 */
+  if(dy>24&&dy>Math.abs(dx)*0.8){tracking=false;armed=false;return}
+  armed = dx>=MIN_DX && Math.abs(dx)>=dy/MAX_DY_RATIO;
  },{passive:true});
- document.addEventListener('touchend',()=>{tracking=false},{passive:true});
+ document.addEventListener('touchend',()=>{
+  if(tracking&&armed){haptic(12);$('btnBack').click()}
+  tracking=false;armed=false;
+ },{passive:true});
+ document.addEventListener('touchcancel',()=>{tracking=false;armed=false},{passive:true});
 })();
 
 /* Long-press context on note list (mobile) */
