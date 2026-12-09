@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#070b1a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -152,10 +152,11 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
  #editorContainer.paper{touch-action:pan-y;overscroll-behavior:none}
  #imgOverlay{flex-wrap:wrap}
  #editorPane>header{order:-2}
- #formatWrap{order:99;position:fixed;left:0;right:0;bottom:0;z-index:60;padding:8px calc(12px + var(--sr)) calc(8px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(to top,var(--bg1) 55%,transparent);pointer-events:none;transition:transform .15s linear}
+ #formatWrap{order:99;position:fixed;left:0;right:0;bottom:0;z-index:200;padding:8px calc(12px + var(--sr)) calc(8px + var(--sb)) calc(12px + var(--sl));background:linear-gradient(to top,var(--bg1) 70%,transparent);pointer-events:none;transition:bottom .12s linear,transform .12s linear;transform:none}
  #formatWrap #formatBar{pointer-events:auto;box-shadow:var(--sh);-webkit-mask-image:linear-gradient(to right,transparent,black 4%,black 96%,transparent);mask-image:linear-gradient(to right,transparent,black 4%,black 96%,transparent)}
  #formatBar{box-shadow:var(--sh)}
  body.mode-list #formatWrap{visibility:hidden;pointer-events:none}
+ body.mode-editor #formatWrap{visibility:visible}
  .note{cursor:default;-webkit-user-drag:none}
  .note.drag{opacity:1;transform:none}
 
@@ -753,12 +754,42 @@ document.addEventListener('click',e=>{const b=e.target.closest('.btn,.pill,.note
 /* Boot */
 
 /* 手機：工具列固定底部，並隨虛擬鍵盤上移，避免按換行後消失 */
-(function(){const fw=()=>$('formatWrap');if(!window.visualViewport||!fw())return;
- const place=()=>{const vv=window.visualViewport;const kb=Math.max(0,window.innerHeight-vv.height-vv.offsetTop);
-  const el=fw();if(!el)return;el.style.transform=kb>40?`translateY(${-kb}px)`:'';};
- window.visualViewport.addEventListener('resize',place);window.visualViewport.addEventListener('scroll',place);
- addEventListener('focusin',()=>setTimeout(place,50));addEventListener('focusout',()=>setTimeout(place,50));
- place()})();
+/* 手機鍵盤：工具列浮在鍵盤上方（掛到 body，避免父層 transform 令 fixed 失效） */
+(function(){
+ const el=$('formatWrap');if(!el)return;
+ const ensureHost=()=>{
+  if(!MOBILE())return;
+  if(el.parentElement!==document.body)document.body.appendChild(el);
+ };
+ const kbInset=()=>{
+  const vv=window.visualViewport;
+  if(!vv)return 0;
+  /* 視覺視口底邊距離 layout 底邊 = 鍵盤高度 */
+  return Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+ };
+ const place=()=>{
+  ensureHost();
+  if(!document.body.classList.contains('mode-editor')||!MOBILE()){
+   el.style.bottom='';el.style.transform='';
+   return;
+  }
+  const kb=kbInset();
+  el.style.transform='none';
+  el.style.bottom=(kb>0?kb:0)+'px';
+ };
+ if(window.visualViewport){
+  window.visualViewport.addEventListener('resize',place);
+  window.visualViewport.addEventListener('scroll',place);
+ }
+ addEventListener('resize',place);
+ /* iOS 鍵盤動畫較慢，多次校正 */
+ const bump=()=>{place();[50,150,300,500,800].forEach(t=>setTimeout(place,t))};
+ addEventListener('focusin',e=>{if(e.target&&(ed.contains(e.target)||e.target===titleEl||e.target===ed))bump()});
+ addEventListener('focusout',()=>setTimeout(place,120));
+ /* 進入／離開編輯模式 */
+ const mo=new MutationObserver(place);mo.observe(document.body,{attributes:true,attributeFilter:['class']});
+ place();
+})();
 function boot2(){theme();if(!S.notes.length)return newNote(false);if(!cur())S.activeNoteId=S.notes[0].id;render();load()}
 (async function(){
  try{await DB.open();
