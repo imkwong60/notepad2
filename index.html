@@ -292,7 +292,7 @@ const DB={db:null,
  set(k,v){return new Promise((ok,no)=>{const t=this.db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error)})}};
 
 let S={notes:[],folders:[],activeFolderId:'all',activeNoteId:null,theme:'dark',isWordWrap:true};
-let online=navigator.onLine,sb=null,lastCloud=null,syncing=false,cloudT,saveT,autoT,selImg=null,savedRange=null,dragId=null,findRange=null,lastClear=null,trash=null;
+let online=navigator.onLine,sb=null,lastCloud=null,syncing=false,cloudT,saveT,autoT,selImg=null,savedRange=null,dragId=null,findRange=null,lastClear=null,trash=null,syncedSig=null,pendingDel=[],needPull=false,delT=null,loadedHtml='',loadedTitle='';
 const ed=$('editor'),titleEl=$('noteTitle'),status=t=>{
  $('saveStatus').textContent=t;
  const hs=$('headerStatusText');if(hs)hs.textContent=t;
@@ -301,8 +301,9 @@ const ed=$('editor'),titleEl=$('noteTitle'),status=t=>{
 };
 
 function apply(o){if(!o)return;S.notes=o.notes||[];S.folders=o.folders||[];S.activeFolderId=o.activeFolderId||'all';S.activeNoteId=o.activeNoteId||null;S.isWordWrap=o.isWordWrap!==false;S.theme=o.theme||S.theme;S.notes.forEach(n=>{if(n.folderId===undefined)n.folderId=null})}
-function persist(){clearTimeout(saveT);saveT=setTimeout(()=>DB.set('state',S).catch(e=>console.warn(e)),300);
- if(online&&sb){clearTimeout(cloudT);cloudT=setTimeout(push,700)}else status(online?'已存本機':'已存本機（離線）')}
+function persist(){clearTimeout(saveT);saveT=setTimeout(()=>{DB.set('state',S).catch(e=>console.warn(e));saveMeta()},300);
+ if(online&&sb){if(isDirty()){clearTimeout(cloudT);cloudT=setTimeout(push,700)}else status(lastCloud?'已儲存至雲端':'就緒')}
+ else status(online?'已存本機':'已存本機（離線）')}
 
 /* Supabase sync */
 function initSb(){
@@ -311,23 +312,147 @@ function initSb(){
  if(!window.supabase){console.warn('Supabase SDK 未載入');status('雲端 SDK 未載入');return null}
  try{sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);return sb}catch(e){console.error(e);status('雲端初始化失敗');return null}
 }
+
+/* ---------- 同步核心（v3）：以 updated_at 為準，雲端較新就採用雲端，舊本地不會覆蓋 ---------- */
+const tms=x=>x?(new Date(x).getTime()||0):0;
+const sigOf=()=>{try{return JSON.stringify([S.notes,S.folders])}catch(e){return 'x'+Date.now()}};
+const isDirty=()=>syncedSig!==null&&sigOf()!==syncedSig;
+async function saveMeta(){try{await DB.set('meta',{base:lastCloud,sig:syncedSig,pend:pendingDel})}catch(e){}}
+
 async function pull(){const c=initSb();if(!c)return null;try{const{data,error}=await c.from('notepad_data').select('data,updated_at').eq('id',ROW_ID).maybeSingle();
  if(error){console.warn('pull error',error);status('雲端讀取失敗');return null}
  if(!data){console.warn('pull empty');return null}
- lastCloud=data.updated_at;return data}catch(e){console.error('pull',e);status('雲端連線失敗');return null}}
-async function push(){const c=initSb();if(!c||!online||syncing)return;syncing=true;try{const p={id:ROW_ID,data:{notes:S.notes,folders:S.folders,activeFolderId:S.activeFolderId,activeNoteId:S.activeNoteId,theme:S.theme,isWordWrap:S.isWordWrap},updated_at:new Date().toISOString()},prev=lastCloud;lastCloud=p.updated_at;const{error}=await c.from('notepad_data').upsert(p,{onConflict:'id'});if(error){console.warn('push error',error);lastCloud=prev;status('已存本機（雲端失敗）')}else{status('已儲存至雲端')}}catch(e){status('已存本機（雲端離線）')}finally{syncing=false}}
-async function forcePullCloud(){status('正在從雲端載入…');const r=await pull();if(!r||!r.data){toast('無法從雲端載入（可能離線或權限問題）');status(online?'就緒（本機）':'離線（僅本機）');return false}
- apply(r.data);await DB.set('state',S);boot2();status('已從雲端載入');toast('已從雲端載入 '+S.notes.length+' 則筆記');return true}
-function realtime(){const c=initSb();if(!c)return;c.channel('np_main').on('postgres_changes',{event:'*',schema:'public',table:'notepad_data',filter:'id=eq.'+ROW_ID},p=>{
- const r=p.new,sameT=(x,y)=>x&&y&&new Date(x).getTime()===new Date(y).getTime();if(!r||!r.data||sameT(r.updated_at,lastCloud)||syncing)return;lastCloud=r.updated_at;
- const a=document.activeElement;
- if(a===titleEl||ed.contains(a)){const id=S.activeNoteId,fid=S.activeFolderId,t=titleEl.value,c2=ed.innerHTML;apply(r.data);S.activeNoteId=id;S.activeFolderId=fid;const n=S.notes.find(x=>x.id===id);if(n){n.title=t||n.title;n.content=c2}DB.set('state',S);if(!$('noteSearch').value.trim())render();return}
- const ec=$('editorScroll')||$('editorContainer'),sc=ec.scrollTop,id=S.activeNoteId,fid=S.activeFolderId;apply(r.data);
- if(S.notes.some(x=>x.id===id))S.activeNoteId=id;S.activeFolderId=fid;DB.set('state',S);
+ return data}catch(e){console.error('pull',e);status('雲端連線失敗');return null}}
+
+/* 合併：本機沒有未同步修改 → 完全採用雲端；有修改 → 逐篇比 lastSaved，較新者勝（同時間雲端勝） */
+function reconcile(r){
+ const cloud=r.data||{},dirty=isDirty(),cT=tms(r.updated_at),lm=n=>n&&n.lastSaved?tms(n.lastSaved):0;
+ let notes,folders,retained=false;
+ if(!dirty){notes=cloud.notes||[];folders=cloud.folders||[]}
+ else{
+  const loc=new Map(S.notes.map(n=>[n.id,n])),seen=new Set();notes=[];
+  (cloud.notes||[]).forEach(cn=>{seen.add(cn.id);const ln=loc.get(cn.id);
+   if(ln&&lm(ln)>lm(cn)){notes.push(ln);retained=true}else notes.push(cn)});
+  S.notes.forEach(ln=>{if(!seen.has(ln.id)&&lm(ln)>cT){notes.push(ln);retained=true}});
+  folders=(cloud.folders||[]).slice();const fs=new Set(folders.map(f=>f.id));
+  S.folders.forEach(f=>{if(!fs.has(f.id)){folders.push(f);retained=true}});
+ }
+ const id=S.activeNoteId,fid=S.activeFolderId;
+ S.notes=notes;S.folders=folders;S.notes.forEach(n=>{if(n.folderId===undefined)n.folderId=null});
+ S.activeFolderId=(['all','uncategorized'].includes(fid)||S.folders.some(f=>f.id===fid))?fid:'all';
+ S.activeNoteId=S.notes.some(n=>n.id===id)?id:(S.notes[0]&&S.notes[0].id||null);
+ lastCloud=r.updated_at;
+ if(!retained)syncedSig=sigOf();
+ return retained;
+}
+function applyCloud(r){
+ saveCur();
+ const ec=$('editorScroll')||$('editorContainer'),sc=ec.scrollTop,prevId=S.activeNoteId,p=cur(),before=p?p.title+'\u0000'+p.content:null;
+ const retained=reconcile(r);
+ DB.set('state',S).catch(()=>{});saveMeta();
  const n=cur();
- if(n&&n.id===id&&n.content===ed.innerHTML&&n.title===titleEl.value)render();
+ if(n&&n.id===prevId&&(n.title+'\u0000'+n.content)===before){if(!$('noteSearch').value.trim())render()}
  else{boot2();ec.scrollTop=sc}
- toast('已從雲端同步最新內容')}).subscribe()}
+ if(retained)persist();
+}
+async function syncFromCloud(){if(!online||syncing||!initSb())return;const r=await pull();if(!r||!r.data)return;if(tms(r.updated_at)<=tms(lastCloud))return;applyCloud(r);toast('已從雲端同步最新內容')}
+
+/* push：條件式更新（只在雲端版本仍是我們所知的 lastCloud 時才寫入）；否則先拉雲端合併再重試 */
+async function push(){const c=initSb();if(!c||!online||syncing)return;syncing=true;let ok=false;
+ try{
+  for(let t=0;t<4;t++){
+   const ts=new Date().toISOString(),sig=sigOf(),payload={notes:S.notes,folders:S.folders,activeFolderId:S.activeFolderId,activeNoteId:S.activeNoteId,theme:S.theme,isWordWrap:S.isWordWrap};
+   let res;
+   if(lastCloud){
+    res=await c.from('notepad_data').update({data:payload,updated_at:ts}).eq('id',ROW_ID).eq('updated_at',lastCloud).select('updated_at');
+   }else{
+    const ex=await c.from('notepad_data').select('updated_at').eq('id',ROW_ID).maybeSingle();
+    if(ex.error)throw ex.error;
+    if(ex.data){const r=await pull();if(!r)break;applyCloud(r);continue}
+    res=await c.from('notepad_data').insert({id:ROW_ID,data:payload,updated_at:ts}).select('updated_at');
+    if(res.error&&res.error.code==='23505')continue;
+   }
+   if(res.error)throw res.error;
+   if(res.data&&res.data.length){lastCloud=res.data[0].updated_at;syncedSig=sig;saveMeta();ok=true;status('已儲存至雲端');break}
+   /* 0 筆被更新 = 雲端已有更新版本 → 採用/合併雲端後再試 */
+   const r=await pull();if(!r)break;applyCloud(r);status('偵測到雲端較新，已合併');
+   if(!isDirty()){ok=true;break}
+  }
+  if(!ok)status('已存本機（雲端衝突/失敗，稍後重試）')
+ }catch(e){console.warn('push',e);status('已存本機（雲端失敗）')}
+ finally{syncing=false;
+  if(needPull){needPull=false;syncFromCloud()}
+  else if(ok&&isDirty()){clearTimeout(cloudT);cloudT=setTimeout(push,700)}
+  if(ok)processPending()}}
+
+async function forcePullCloud(){status('正在從雲端載入…');const r=await pull();if(!r||!r.data){toast('無法從雲端載入（可能離線或權限問題）');status(online?'就緒（本機）':'離線（僅本機）');return false}
+ apply(r.data);lastCloud=r.updated_at;syncedSig=sigOf();await DB.set('state',S);saveMeta();boot2();status('已從雲端載入');toast('已從雲端載入 '+S.notes.length+' 則筆記');return true}
+function realtime(){const c=initSb();if(!c)return;c.channel('np_main').on('postgres_changes',{event:'*',schema:'public',table:'notepad_data',filter:'id=eq.'+ROW_ID},()=>{
+ /* 不信任 payload（大筆記會被截斷），一律重新 pull 並比 updated_at */
+ if(syncing){needPull=true;return}syncFromCloud()}).subscribe()}
+(()=>{let lt=0;const go=()=>{if(document.visibilityState==='hidden')return;const n=Date.now();if(n-lt<3000)return;lt=n;syncFromCloud()};
+ document.addEventListener('visibilitychange',go);addEventListener('focus',go);addEventListener('pageshow',go)})();
+
+/* ---------- 圖片：路徑追蹤、顯示備援、刪除 ---------- */
+const PHOTO_MARK='/storage/v1/object/public/photos/';
+function pathFromSrc(s){if(!s||s.indexOf(PHOTO_MARK)<0)return null;try{return decodeURIComponent(s.split(PHOTO_MARK)[1].split('?')[0])}catch(e){return null}}
+function pathsOf(html){const out=new Set();if(!html||html.indexOf('<img')<0)return out;const re=/<img\b[^>]*>/gi;let m;
+ while((m=re.exec(html))){const tag=m[0];let p=(tag.match(/data-path="([^"]+)"/)||[])[1];
+  if(!p){const s=(tag.match(/\ssrc="([^"]+)"/)||[])[1];if(s)p=pathFromSrc(s.replace(/&amp;/g,'&'))}
+  if(p)out.add(p)}return out}
+const allRefs=()=>{const s=new Set();S.notes.forEach(n=>pathsOf(n.content).forEach(p=>s.add(p)));return s};
+/* 編輯器內容 → 存檔用 HTML：把備援時臨時換上的 blob: 還原成原本網址 */
+function cleanHtml(){if(!ed.querySelector('img[data-orig]'))return ed.innerHTML;const c=ed.cloneNode(true);
+ c.querySelectorAll('img[data-orig]').forEach(i=>{i.setAttribute('src',i.getAttribute('data-orig'));i.removeAttribute('data-orig')});return c.innerHTML}
+/* 圖片載入失敗 → 用 Storage API 下載（需 SELECT policy）轉成 blob 顯示，不改動筆記內容 */
+const fbTried=new WeakSet();let fbWarned=false;
+async function imgFallback(e){const im=e.target;if(!im||im.tagName!=='IMG'||fbTried.has(im))return;
+ const orig=im.getAttribute('data-orig')||im.getAttribute('src')||'';if(orig.startsWith('blob:')||orig.startsWith('data:'))return;
+ const path=im.getAttribute('data-path')||pathFromSrc(orig);if(!path)return;fbTried.add(im);
+ const c=initSb();if(!c)return;
+ try{const{data,error}=await c.storage.from(PHOTO_BUCKET).download(path);if(error||!data)throw (error||new Error('empty'));
+  im.setAttribute('data-orig',orig);im.src=URL.createObjectURL(data)}
+ catch(err){console.warn('img fallback failed',path,err);
+  if(!fbWarned){fbWarned=true;toast('部分圖片無法載入：請確認 Supabase 的 photos bucket 為 Public，或有 anon SELECT policy')}}}
+ed.addEventListener('error',imgFallback,true);
+function probeImg(u,ms){return new Promise(res=>{const i=new Image();let d=false;const f=v=>{if(!d){d=true;res(v)}};i.onload=()=>f(true);i.onerror=()=>f(false);setTimeout(()=>f(false),ms||8000);i.src=u})}
+
+/* 刪除：先排隊，同步成功後再刪；刪前確認沒有任何筆記仍引用；刪完驗證 Storage 真的回報已刪 */
+function queueDel(paths){if(!paths||!paths.length)return;const now=Date.now();
+ paths.forEach(p=>{if(!pendingDel.some(x=>x.p===p))pendingDel.push({p,t:now,n:0})});saveMeta();clearTimeout(delT);delT=setTimeout(processPending,16000)}
+let delWarned=false;
+async function processPending(){const c=initSb();if(!c||!online||!pendingDel.length)return;
+ const now=Date.now(),due=pendingDel.filter(x=>now-x.t>=15000);if(!due.length)return;
+ saveCur();if(isDirty())return; /* 還有未同步的修改就先不刪，避免另一台裝置仍引用 */
+ const ref=allRefs();
+ pendingDel=pendingDel.filter(x=>!(due.includes(x)&&ref.has(x.p))); /* 仍被引用（例如復原、複製貼上）→ 取消刪除 */
+ const del=due.filter(x=>!ref.has(x.p)).map(x=>x.p);
+ if(!del.length){saveMeta();return}
+ try{const{data,error}=await c.storage.from(PHOTO_BUCKET).remove(del);if(error)throw error;
+  const gone=new Set((data||[]).map(o=>o.name)),failed=del.filter(p=>!gone.has(p));
+  pendingDel=pendingDel.filter(x=>!del.includes(x.p)||failed.includes(x.p));
+  pendingDel.forEach(x=>{if(failed.includes(x.p))x.n=(x.n||0)+1});
+  pendingDel=pendingDel.filter(x=>(x.n||0)<5);
+  if(failed.length){console.warn('storage remove: not deleted',failed);
+   if(!delWarned){delWarned=true;toast('Supabase 沒有刪除圖片檔：請確認 photos 有 anon DELETE policy')}
+   clearTimeout(delT);delT=setTimeout(processPending,60000)}
+ }catch(e){console.warn('remove',e);clearTimeout(delT);delT=setTimeout(processPending,60000)}
+ saveMeta()}
+/* 手動清理：刪除 Storage 內沒被任何筆記引用的圖片（超過 1 小時的檔案） */
+async function sweepOrphans(){const c=initSb();if(!c||!online)return toast('需要連線才能清理');
+ saveCur();if(isDirty())await push();
+ const r=await pull();if(!r||!r.data)return toast('無法讀取雲端，已取消清理');
+ if(tms(r.updated_at)>tms(lastCloud))applyCloud(r);
+ const files=[];let off=0;
+ for(;;){const{data,error}=await c.storage.from(PHOTO_BUCKET).list('np',{limit:1000,offset:off});
+  if(error){console.warn(error);return toast('無法列出 Storage（需要 anon SELECT policy）')}
+  if(!data||!data.length)break;files.push(...data.filter(f=>f&&f.name&&f.id));if(data.length<1000)break;off+=1000}
+ const ref=allRefs(),now=Date.now();
+ const orphans=files.map(f=>'np/'+f.name).filter(p=>{if(ref.has(p))return false;const m=p.match(/np\/(\d{10,})_/);return !m||now-Number(m[1])>3600000});
+ if(!orphans.length)return toast('沒有孤兒圖片（Storage 共 '+files.length+' 張，皆有被筆記引用）');
+ if(!await dialog({title:'清理孤兒圖片',msg:'Storage 共 '+files.length+' 張，其中 '+orphans.length+' 張沒有被任何筆記引用。\n如果有以前消失的圖片想找回，請先到 Supabase Storage 下載備份。\n確定要刪除這些圖片嗎？',ok:'刪除',danger:1}))return;
+ let n=0;for(let i=0;i<orphans.length;i+=100){const part=orphans.slice(i,i+100),{data,error}=await c.storage.from(PHOTO_BUCKET).remove(part);if(error){console.warn(error);break}n+=(data||[]).length}
+ toast(n===orphans.length?'已刪除 '+n+' 張孤兒圖片':'只刪除了 '+n+'/'+orphans.length+' 張，請確認 anon DELETE policy')}
 addEventListener('online',()=>{online=true;document.body.classList.remove('is-offline');push();status('已恢復連線')});
 addEventListener('offline',()=>{online=false;document.body.classList.add('is-offline');status('離線（僅本機）')});
 if(!navigator.onLine)document.body.classList.add('is-offline');
@@ -458,10 +583,14 @@ $('noteSearch').oninput=(()=>{let t;return()=>{clearTimeout(t);t=setTimeout(rend
 
 /* Notes */
 const cur=()=>S.notes.find(n=>n.id===S.activeNoteId);
-function saveCur(){const n=cur();if(n){n.title=(titleEl.value||'').trim();n.content=ed.innerHTML;n.lastSaved=new Date().toISOString()}}
+function saveCur(){const n=cur();if(!n)return false;const t=(titleEl.value||'').trim(),h=cleanHtml();
+ /* 內容跟載入時一樣 = 沒修改：不更新 lastSaved，避免只是打開筆記就變成「最新」而覆蓋雲端 */
+ if(h===loadedHtml&&t===loadedTitle)return false;
+ const before=pathsOf(n.content),after=pathsOf(h);queueDel([...before].filter(p=>!after.has(p)));
+ n.title=t;n.content=h;n.lastSaved=new Date().toISOString();loadedHtml=h;loadedTitle=t;return true}
 function load(){const n=cur();if(!n)return;lastRange=null;titleEl.value=n.title||'';ed.innerHTML=n.content||'';
  ed.querySelectorAll('.checklist-item').forEach(i=>{const c=i.querySelector('input');if(c){c.checked=c.checked||i.classList.contains('checked');i.classList.toggle('checked',c.checked)}});
- ed.classList.toggle('nowrap',!S.isWordWrap);$('btnWrap').classList.toggle('on',S.isWordWrap);count();hideImg();$('btnPin').textContent=n.pinned?'📌 取消置頂':'📌 置頂'}
+ ed.classList.toggle('nowrap',!S.isWordWrap);$('btnWrap').classList.toggle('on',S.isWordWrap);count();hideImg();loadedHtml=cleanHtml();loadedTitle=(titleEl.value||'').trim();$('btnPin').textContent=n.pinned?'📌 取消置頂':'📌 置頂'}
 function count(){$('charCount').textContent='字數: '+(ed.textContent||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim().length}
 function isEmptyNote(n){if(!n)return false;const t=(n.title||'').trim();const emptyTitle=!t||t==='新筆記'||t==='無標題記事';
  const d=document.createElement('div');d.innerHTML=n.content||'';const txt=(d.textContent||'').replace(/\u00a0/g,' ').trim();
@@ -502,13 +631,13 @@ async function moveNote(id){const n=S.notes.find(x=>x.id===(id||S.activeNoteId))
  const v=await dialog({title:'移至資料夾',msg:'「'+(n.title||'無標題')+'」',choices:[{label:'未分類',value:'__none'},...S.folders.map(f=>({label:f.name,value:f.id}))]});
  if(v===null)return;n.folderId=v==='__none'?null:v;render();persist();toast('已移動筆記')}
 async function delNote(id){id=id||S.activeNoteId;if(!await dialog({title:'確認刪除',msg:'您確定要刪除這篇筆記嗎？\n刪除後短時間內可以復原。',ok:'確認刪除',danger:1}))return;
- const i=S.notes.findIndex(n=>n.id===id);if(i<0)return;trash={n:S.notes[i],i};S.notes.splice(i,1);
+ const i=S.notes.findIndex(n=>n.id===id);if(i<0)return;trash={n:S.notes[i],i};S.notes.splice(i,1);queueDel([...pathsOf(trash.n.content)]);
  if(!S.notes.length)newNote(false);else if(S.activeNoteId===id)S.activeNoteId=S.notes[0].id;
  render();load();persist();if(MOBILE())document.body.className='mode-list';
  toast('已刪除筆記',{label:'復原',fn:()=>{if(!trash)return;S.notes.splice(Math.min(trash.i,S.notes.length),0,trash.n);S.activeNoteId=trash.n.id;trash=null;render();load();persist();toast('已復原筆記')}})}
 async function clearNote(){if(!ed.textContent.trim()&&!ed.querySelector('img')){toast('目前筆記已是空白');return}
  if(!await dialog({title:'清空內容',msg:'確定要清空目前筆記的全部內容？',ok:'清空',danger:1}))return;
- lastClear=ed.innerHTML;ed.innerHTML='';onInput();toast('已清空內容',{label:'復原',fn:()=>{ed.innerHTML=lastClear;onInput();toast('已復原內容')}})}
+ lastClear=cleanHtml();ed.innerHTML='';onInput();toast('已清空內容',{label:'復原',fn:()=>{ed.innerHTML=lastClear;onInput();toast('已復原內容')}})}
 $('btnPin').onclick=()=>pinNote();$('btnClear').onclick=clearNote;
 
 /* Formatting */
@@ -682,7 +811,7 @@ async function uploadPhoto(blob,ext,mime){
   });
   if(error){console.warn('storage upload',error);return null}
   const{data:u}=c.storage.from(PHOTO_BUCKET).getPublicUrl(data.path);
-  return u&&u.publicUrl||null;
+  return u&&u.publicUrl?{url:u.publicUrl,path:data.path}:null;
  }catch(e){console.warn('storage upload',e);return null}
 }
 
@@ -693,21 +822,25 @@ async function insertImg(file){
  toast('正在壓縮圖片…');
  try{
   const {dataUrl,blob,bytes,mime,ext}=await compressImage(file);
-  let src=dataUrl;
-  let viaCloud=false;
+  let src=dataUrl,viaCloud=false,imgPath=null;
   if(online&&initSb()){
    toast('正在上傳至雲端…');
-   const url=await uploadPhoto(blob,ext,mime);
-   if(url){src=url;viaCloud=true}
+   const up=await uploadPhoto(blob,ext,mime);
+   if(up){
+    imgPath=up.path;
+    /* 上傳成功後確認公開網址真的讀得到；讀不到（bucket 非 Public）就改用內嵌圖，仍保留 data-path 以便日後刪檔 */
+    if(await probeImg(up.url)){src=up.url;viaCloud=true}
+    else toast('圖片已上傳，但公開網址無法讀取：請把 photos bucket 設為 Public（已先用內嵌圖備援）')
+   }
   }
   /* 還原插入點：手機選相後 selection 通常已丟，用開檔前記住的 range */
   restoreCaret();
   ec.scrollTop=savedScroll;
-  document.execCommand('insertHTML',false,`<img id="__newimg" src="${src}" alt="">`);
+  document.execCommand('insertHTML',false,`<img id="__newimg" src="${src}"${imgPath?` data-path="${imgPath}"`:''} alt="">`);
   const ni=$('__newimg');
   if(ni){
    ni.removeAttribute('id');
-   if(viaCloud)ni.dataset.storage='1';
+   if(imgPath)ni.dataset.path=imgPath;
    /* 捲動到插入位置附近（唔強制置中，避免感覺「行數錯位」） */
    const place=()=>{try{
     const top=ni.offsetTop,viewH=ec.clientHeight,imgH=ni.offsetHeight||120;
@@ -744,14 +877,7 @@ $('imgOverlay').onmousedown=e=>e.preventDefault();
 $('imgOverlay').onclick=e=>{const b=e.target.closest('button');if(!b||!selImg)return;if(b.id==='imgDel'){
   const src=selImg.src||'';
   selImg.remove();toast('已刪除圖片');
-  /* 若係 Storage public URL，順便刪雲端檔（失敗唔影響） */
-  try{
-   const c=initSb();
-   if(c&&src.includes('/storage/v1/object/public/'+PHOTO_BUCKET+'/')){
-    const path=src.split('/storage/v1/object/public/'+PHOTO_BUCKET+'/')[1];
-    if(path)c.storage.from(PHOTO_BUCKET).remove([decodeURIComponent(path.split('?')[0])]).catch(()=>{});
-   }
-  }catch(_){}
+  /* Storage 檔案由 saveCur() 比對差異後排隊刪除（同步成功、確認無其他引用才真正刪） */
  }else selImg.style.width=b.dataset.size;hideImg();onInput()};
 
 /* Find & replace */
@@ -798,8 +924,9 @@ $('btnImport').onclick=()=>$('fileImport').click();$('btnExport').onclick=openEx
 async function openExport(){const v=await dialog({title:'匯出筆記資料',msg:'請選擇您希望匯出的格式：',choices:[
  {label:'匯出 JSON 備份檔',sub:'完整備份所有筆記，方便未來重新匯入',value:'json'},
  {label:'匯出獨立 HTML 網頁',sub:'打包為包含完整筆記且可離線執行的 .html',value:'html'},
- {label:'匯出目前筆記為 PDF',sub:'直接下載排版好的 A4 PDF 檔案',value:'pdf'}]});
- if(v==='json')exportJSON();else if(v==='html')exportHTML();else if(v==='pdf')exportPDF()}
+ {label:'匯出目前筆記為 PDF',sub:'直接下載排版好的 A4 PDF 檔案',value:'pdf'},
+  {label:'清理雲端孤兒圖片',sub:'刪除 Storage 內沒被任何筆記引用的圖片',value:'gc'}]});
+ if(v==='json')exportJSON();else if(v==='html')exportHTML();else if(v==='pdf')exportPDF();else if(v==='gc')sweepOrphans()}
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function exportHTML(){saveCur();DB.set('state',S);
  const c=document.documentElement.cloneNode(true);
@@ -1005,6 +1132,7 @@ function boot2(){theme();if(!S.notes.length)return newNote(false);if(!cur())S.ac
   if(window.PRELOADED_STATE){const sp=window.PRELOADED_STATE.__stamp;if(await DB.get('stamp')!==sp){st=window.PRELOADED_STATE;await DB.set('state',st);await DB.set('stamp',sp)}}
   if(!st){try{const old=localStorage.getItem('notepad_data_v1');if(old){st=JSON.parse(old);await DB.set('state',st);toast('已將舊資料遷移至 IndexedDB')}}catch(e){}}
   apply(st);
+  try{const m=await DB.get('meta');if(m){lastCloud=m.base||null;syncedSig=(typeof m.sig==='string')?m.sig:null;pendingDel=m.pend||[]}}catch(e){}
   try{const t=localStorage.getItem('np_theme');if(t)S.theme=t}catch(e){}
  }catch(e){console.error(e);toast('IndexedDB 無法使用')}
  boot2();status('載入中…');
@@ -1014,13 +1142,11 @@ function boot2(){theme();if(!S.notes.length)return newNote(false);if(!cur())S.ac
   if(initSb()){
    const r=await pull();
    if(r&&r.data){
-    const cloudNotes=(r.data.notes||[]).length, localNotes=S.notes.length;
-    /* 雲端有資料就優先採用，避免空白本機覆蓋雲端 */
-    if(cloudNotes>0 || localNotes===0){apply(r.data);await DB.set('state',S);boot2();status('已從雲端載入（'+S.notes.length+' 則）')}
-    else {status('就緒（本機優先）');await push()}
-   } else if(S.notes.length){await push();status('已上傳本機至雲端')}
+    if(!(r.data.notes||[]).length&&S.notes.length){lastCloud=r.updated_at;syncedSig='';await push();status('已上傳本機至雲端')}
+    else{applyCloud(r);status('已從雲端載入（'+S.notes.length+' 則）')}
+   } else if(S.notes.length){await push()}
    else status('就緒（本機）');
-   realtime();
+   realtime();processPending();
   } else status(online?'就緒（本機・無雲端）':'離線（僅本機）');
  } else status(window.PRELOADED_STATE?'獨立版（僅存本機）':online?'就緒（本機）':'離線（僅本機）');
  document.body.className='mode-list';
