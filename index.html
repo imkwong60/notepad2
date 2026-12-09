@@ -54,13 +54,15 @@ body::before{content:"";position:fixed;inset:-10%;width:120%;height:120%;backgro
 .pill.act{color:#fff}.pill small{opacity:.7;font-weight:500}
 .pill .x{opacity:.7;font-size:12px;padding:0 2px}
 #notesList{flex:1;overflow-y:auto;padding:6px 0 calc(var(--sb) + 80px);-webkit-overflow-scrolling:touch;touch-action:pan-y;-webkit-user-select:none;user-select:none}
-.note{display:flex;align-items:center;gap:6px;padding:10px 12px;margin-bottom:8px;border-radius:20px;cursor:pointer;-webkit-user-drag:none;user-select:none;touch-action:pan-y;transition:transform .2s var(--ease-out),border-color .2s,background .2s}
+.note{display:flex;align-items:center;gap:6px;padding:10px 12px;margin-bottom:8px;border-radius:20px;cursor:pointer;user-select:none;touch-action:pan-y;transition:transform .15s var(--ease-out),border-color .2s,background .2s,opacity .15s}
 .note.act{border-color:var(--acc);background:var(--gl2)}
 .note:hover{transform:none}@media (hover:hover) and (pointer:fine){.note:hover{transform:translateX(2px)}}
 .note .m{flex:1;min-width:0}.note h3{margin:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .note p{margin:2px 0 0;font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.note .grip{color:var(--mut);opacity:0;cursor:grab;font-size:13px;transition:opacity .2s;margin-right:-2px}
-.note:hover .grip{opacity:.8}
+.note .grip{color:var(--mut);opacity:.45;cursor:grab;font-size:14px;letter-spacing:-2px;padding:8px 4px;margin:-8px 0 -8px -4px;transition:opacity .2s;touch-action:none;-webkit-user-drag:element}
+.note .grip:active{cursor:grabbing}
+.note:hover .grip{opacity:1}
+.note.drag-over{box-shadow:inset 0 3px 0 0 var(--acc)}
 .note .acts{display:flex;gap:2px;flex:none}
 .note .ab{width:30px;height:30px;border:0;border-radius:10px;background:none;color:var(--mut);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .2s var(--ease),color .2s,background .2s}
 .note:hover .ab,.note .ab.pinned{opacity:1}
@@ -69,7 +71,7 @@ body::before{content:"";position:fixed;inset:-10%;width:120%;height:120%;backgro
 .note .ab[data-a=pin]:hover{color:#f59e0b;background:rgba(245,158,11,.18)}
 .note .ab[data-a=del]:hover{color:var(--dng);background:rgba(255,107,129,.18)}
 .note .pinic{color:#f59e0b;vertical-align:-1px;margin-right:4px}
-@media (hover:none){.note .ab{opacity:.7}.note .grip{display:none}}
+@media (hover:none){.note .ab{opacity:.7}.note .grip{opacity:.7}}
 .note.drag{opacity:.4}
 .empty{text-align:center;color:var(--mut);padding:30px}
 mark{background:#fde047;color:#111;border-radius:4px;padding:0 2px}
@@ -157,8 +159,7 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
  #formatBar{box-shadow:var(--sh)}
  body.mode-list #formatWrap{visibility:hidden;pointer-events:none}
  body.mode-editor #formatWrap{visibility:visible}
- .note{cursor:default;-webkit-user-drag:none}
- .note.drag{opacity:1;transform:none}
+ .note.drag{opacity:.55}
 
 }
 @media (min-width:900px){#btnBack,#btnNew,#btnMore{display:none}.sheet,.sheet-backdrop{display:none}}
@@ -356,7 +357,8 @@ function render(animate){renderFolders();const q=$('noteSearch').value.toLowerCa
  let list=S.notes.filter(n=>{if(S.activeFolderId==='uncategorized'){if(n.folderId)return false}else if(S.activeFolderId!=='all'&&n.folderId!==S.activeFolderId)return false;
   const dt=displayTitle(n);return !q||dt.toLowerCase().includes(q)||(n.title||'').toLowerCase().includes(q)||plain(n.content).toLowerCase().includes(q)});
  if(!list.length){L.innerHTML='<div class="empty">此資料夾尚無筆記</div>';return}
- list=[...list].sort((a,b)=>{const ap=a.pinned?1:0,bp=b.pinned?1:0;if(ap!==bp)return bp-ap;return new Date(b.lastSaved||0)-new Date(a.lastSaved||0)});
+ /* 只把置頂浮上；其餘維持 S.notes 手動／拖放順序（穩定排序） */
+ list=[...list].sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0));
  L.innerHTML='';let lastG='',idx=0;
  list.forEach(n=>{const g=n.pinned?'已置頂':timeBucket(n.lastSaved);
   if(g!==lastG){lastG=g;const gh=document.createElement('div');gh.className='time-group';gh.textContent=g;L.appendChild(gh)}
@@ -365,21 +367,73 @@ function render(animate){renderFolders();const q=$('noteSearch').value.toLowerCa
   if(doAnim){el.style.animationDelay=Math.min(idx*28,240)+'ms'}idx++;
   let t=esc(displayTitle(n)),sn='';
   if(q){const re=new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi');t=t.replace(re,'<mark>$1</mark>');const p=plain(n.content).replace(/\s+/g,' '),i=p.toLowerCase().indexOf(q);if(i>=0)sn='<p style="white-space:normal">'+esc(p.slice(Math.max(0,i-18),i+q.length+24)).replace(re,'<mark>$1</mark>')+'</p>'}
-  el.innerHTML=`${q?'':'<span class="grip desk-only">⋮⋮</span>'}<div class="m"><h3>${n.pinned?'<svg class="pinic" xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 256 256"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L20.68,152a16,16,0,0,0,0,22.63l60.69,60.68A16,16,0,0,0,92.69,240H216a16,16,0,0,0,16-16V92.69A16,16,0,0,0,235.32,81.37ZM216,224H92.69L32,163.31,92.69,102.63,153.37,163.31,216,100.69Z"/></svg>':''}${t}</h3><p>${f?esc(f.name)+' · ':''}${fmt(n.lastSaved)}</p>${sn}</div><div class="acts desk-only"><button class="ab" data-a="move" title="移至資料夾" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40Zm176,144H40V88H216Z"/></svg></button><button class="ab${n.pinned?' pinned':''}" data-a="pin" title="${n.pinned?'取消置頂':'置頂筆記'}" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L20.68,152a16,16,0,0,0,0,22.63l60.69,60.68A16,16,0,0,0,92.69,240H216a16,16,0,0,0,16-16V92.69A16,16,0,0,0,235.32,81.37ZM216,224H92.69L32,163.31,92.69,102.63,153.37,163.31,216,100.69Z"/></svg></button><button class="ab" data-a="del" title="刪除記事" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z"/></svg></button></div>`;
+  el.innerHTML=`${q?'':'<span class="grip" title="拖放排序" draggable="true">⋮⋮</span>'}<div class="m"><h3>${n.pinned?'<svg class="pinic" xmlns="http://www.w3.org/2000/svg" width="12" height="12" fill="currentColor" viewBox="0 0 256 256"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L20.68,152a16,16,0,0,0,0,22.63l60.69,60.68A16,16,0,0,0,92.69,240H216a16,16,0,0,0,16-16V92.69A16,16,0,0,0,235.32,81.37ZM216,224H92.69L32,163.31,92.69,102.63,153.37,163.31,216,100.69Z"/></svg>':''}${t}</h3><p>${f?esc(f.name)+' · ':''}${fmt(n.lastSaved)}</p>${sn}</div><div class="acts desk-only"><button class="ab" data-a="move" title="移至資料夾" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40Zm176,144H40V88H216Z"/></svg></button><button class="ab${n.pinned?' pinned':''}" data-a="pin" title="${n.pinned?'取消置頂':'置頂筆記'}" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M235.32,81.37,174.63,20.69a16,16,0,0,0-22.63,0L20.68,152a16,16,0,0,0,0,22.63l60.69,60.68A16,16,0,0,0,92.69,240H216a16,16,0,0,0,16-16V92.69A16,16,0,0,0,235.32,81.37ZM216,224H92.69L32,163.31,92.69,102.63,153.37,163.31,216,100.69Z"/></svg></button><button class="ab" data-a="del" title="刪除記事" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256"><path d="M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z"/></svg></button></div>`;
   L.appendChild(el)})}
 $('notesList').onclick=e=>{const el=e.target.closest('.note');if(!el)return;const id=el.dataset.id,a=e.target.closest('[data-a]');
  if(a){e.stopPropagation();({move:()=>moveNote(id),pin:()=>pinNote(id),del:()=>delNote(id)})[a.dataset.a]();return}switchNote(id)};
+/* 側欄拖放排序（桌面：整列或把手；手機：只拖把手） */
+function reorderNote(fromId,toId){
+ if(!fromId||!toId||fromId===toId)return;
+ const i=S.notes.findIndex(n=>n.id===fromId),j=S.notes.findIndex(n=>n.id===toId);
+ if(i<0||j<0)return;const it=S.notes.splice(i,1)[0];S.notes.splice(j,0,it);
+ render();persist();toast('筆記順序已調整')
+}
 $('notesList').ondragstart=e=>{
- if(MOBILE()||matchMedia('(pointer:coarse)').matches){e.preventDefault();return}
- const el=e.target.closest('.note');if(!el||!el.draggable){e.preventDefault();return}
- dragId=el.dataset.id;el.classList.add('drag')};
-$('notesList').ondragend=e=>{e.target.classList&&e.target.classList.remove('drag');dragId=null};
-$('notesList').ondragover=e=>{if(MOBILE()||!dragId)return;e.preventDefault()};
+ const grip=e.target.closest('.grip');
+ const el=e.target.closest('.note');
+ if(!el||$('noteSearch').value.trim()){e.preventDefault();return}
+ /* 手機：必須由把手開始；桌面：整列可拖 */
+ if(MOBILE()&&!grip){e.preventDefault();return}
+ dragId=el.dataset.id;el.classList.add('drag');
+ try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId)}catch(_){}};
+$('notesList').ondragend=e=>{
+ const el=e.target.closest('.note');if(el)el.classList.remove('drag');
+ $('notesList').querySelectorAll('.drag-over').forEach(x=>x.classList.remove('drag-over'));
+ dragId=null};
+$('notesList').ondragover=e=>{
+ if(!dragId)return;e.preventDefault();
+ try{e.dataTransfer.dropEffect='move'}catch(_){}
+ const el=e.target.closest('.note');
+ $('notesList').querySelectorAll('.drag-over').forEach(x=>{if(x!==el)x.classList.remove('drag-over')});
+ if(el&&el.dataset.id!==dragId)el.classList.add('drag-over')};
+$('notesList').ondragleave=e=>{const el=e.target.closest('.note');if(el)el.classList.remove('drag-over')};
 $('notesList').ondrop=e=>{
- e.preventDefault();if(MOBILE()||!dragId)return;
- const el=e.target.closest('.note');if(!el||el.dataset.id===dragId)return;
- const i=S.notes.findIndex(n=>n.id===dragId),it=S.notes.splice(i,1)[0],j=S.notes.findIndex(n=>n.id===el.dataset.id);
- S.notes.splice(j,0,it);dragId=null;render();persist();toast('筆記順序已調整')};
+ e.preventDefault();
+ const el=e.target.closest('.note');
+ $('notesList').querySelectorAll('.drag-over').forEach(x=>x.classList.remove('drag-over'));
+ if(!el||!dragId)return;
+ const from=dragId;dragId=null;reorderNote(from,el.dataset.id)};
+
+/* 手機：把手長按拖動排序 */
+(function(){
+ let fromId=null,ghost=null,startY=0;
+ const list=$('notesList');
+ list.addEventListener('touchstart',e=>{
+  const grip=e.target.closest('.grip');if(!grip||!MOBILE())return;
+  const el=grip.closest('.note');if(!el)return;
+  fromId=el.dataset.id;startY=e.touches[0].clientY;
+  el.classList.add('drag');
+ },{passive:true});
+ list.addEventListener('touchmove',e=>{
+  if(!fromId)return;
+  const t=e.touches[0];
+  const under=document.elementFromPoint(t.clientX,t.clientY);
+  const el=under&&under.closest&&under.closest('.note');
+  list.querySelectorAll('.drag-over').forEach(x=>x.classList.remove('drag-over'));
+  if(el&&el.dataset.id!==fromId)el.classList.add('drag-over');
+ },{passive:true});
+ list.addEventListener('touchend',e=>{
+  if(!fromId)return;
+  const over=list.querySelector('.note.drag-over');
+  const toId=over&&over.dataset.id;
+  list.querySelectorAll('.drag,.drag-over').forEach(x=>x.classList.remove('drag','drag-over'));
+  const from=fromId;fromId=null;
+  if(toId)reorderNote(from,toId);
+ },{passive:true});
+ list.addEventListener('touchcancel',()=>{
+  fromId=null;list.querySelectorAll('.drag,.drag-over').forEach(x=>x.classList.remove('drag','drag-over'));
+ },{passive:true});
+})();
 $('noteSearch').oninput=(()=>{let t;return()=>{clearTimeout(t);t=setTimeout(render,180)}})();
 
 /* Notes */
