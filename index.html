@@ -195,6 +195,42 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
 #btnOcr{font-weight:800;letter-spacing:.02em;font-size:12px}
 .ocr-spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--bd);border-top-color:var(--acc);animation:ocrspin .8s linear infinite;flex:none}
 @keyframes ocrspin{to{transform:rotate(360deg)}}
+/* ===== 寄送電郵 ===== */
+#mailModal .modal{width:min(480px,100%);max-height:calc(100dvh - 40px);overflow-y:auto;padding:20px 20px 18px;scrollbar-width:none}
+#mailModal .modal::-webkit-scrollbar{display:none}
+.mail-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.mail-ico{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#4f8cff,#8a63ff);box-shadow:0 6px 18px rgba(79,140,255,.45)}
+.mail-head h3{margin:0;font-size:18px}.mail-head small{display:block;color:var(--mut);font-size:12px;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.mail-lbl{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;color:var(--mut);letter-spacing:.04em;margin:14px 4px 6px}
+.mail-lbl button{all:unset;cursor:pointer;color:var(--acc);font-size:12px;font-weight:600}
+.mail-to{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:42px;padding:6px 10px;border-radius:22px;border:1px solid var(--bd);background:var(--gl);cursor:text}
+.mail-to:focus-within{border-color:var(--acc)}
+.mail-to input{flex:1;min-width:150px;height:28px;border:0;outline:0;background:none;color:var(--tx);font:inherit;padding:0 4px}
+.mail-chip{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px 0 11px;border-radius:14px;background:linear-gradient(135deg,rgba(79,140,255,.28),rgba(138,99,255,.28));border:1px solid rgba(110,168,255,.45);font-size:13px;font-weight:600;animation:chipIn .25s var(--ease)}
+.mail-chip button{all:unset;cursor:pointer;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:14px;line-height:1;color:var(--mut)}
+.mail-chip button:hover{background:rgba(255,255,255,.18);color:var(--tx)}
+@keyframes chipIn{from{transform:scale(.7);opacity:0}to{transform:none;opacity:1}}
+.mail-recent{display:flex;gap:6px;flex-wrap:wrap;margin:8px 2px 0}
+.mail-recent button{all:unset;cursor:pointer;font-size:12px;padding:4px 10px;border-radius:12px;border:1px dashed var(--bd);color:var(--mut)}
+.mail-recent button:hover{color:var(--tx);border-color:var(--acc)}
+.mail-tpls{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}.mail-tpls::-webkit-scrollbar{display:none}
+.mail-tpl{flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 15px;border-radius:18px;border:1px solid var(--bd);background:var(--gl);color:var(--tx);font-weight:600;font-size:13px;font-family:inherit;cursor:pointer;transition:transform .2s var(--ease),background .2s}
+.mail-tpl:active{transform:scale(.95)}
+.mail-tpl.on{background:linear-gradient(135deg,#4f8cff,#8a63ff);border-color:transparent;color:#fff;box-shadow:0 6px 16px rgba(79,140,255,.4)}
+.mail-tpl.add{border-style:dashed;color:var(--acc);background:none}
+#mailModal .field{margin-bottom:0}
+#mailModal textarea.field{height:170px;padding:12px 16px;border-radius:20px;resize:vertical;line-height:1.55}
+.mail-prev{display:none;margin-top:8px;border-radius:18px;overflow:hidden;border:1px solid var(--bd);background:#fff}
+.mail-prev.show{display:block;animation:chipIn .25s var(--ease-out)}
+.mail-prev iframe{display:block;width:100%;height:220px;border:0;background:#fff}
+.mail-hint{font-size:11.5px;color:var(--mut);margin:6px 4px 0;line-height:1.6}
+.mail-hint code{background:var(--gl2);padding:1px 6px;border-radius:6px;font-size:11px}
+.mail-msg{min-height:18px;margin:12px 4px 0;font-size:12.5px;color:var(--mut);white-space:pre-line}
+.mail-msg.err{color:var(--dng)}.mail-msg.ok{color:#22c55e}
+#mailModal .actions{margin-top:12px}
+.mail-spin{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;animation:mspin .7s linear infinite}
+@keyframes mspin{to{transform:rotate(360deg)}}
+#mailModal .btn[disabled]{opacity:.65;pointer-events:none}
 </style>
 </head>
 <body class="mode-list">
@@ -254,6 +290,7 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
     <button class="btn icon" type="button" data-cmd="justifyLeft" title="置左" aria-label="置左"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h14"/></svg></button><button class="btn icon" type="button" data-cmd="justifyCenter" title="置中" aria-label="置中"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button><button class="btn icon" type="button" data-cmd="justifyRight" title="置右" aria-label="置右"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M10 12h10M6 18h14"/></svg></button><span class="sep"></span>
     <button class="btn icon" type="button" data-act="check" title="待辦清單"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5l1.8 1.8 3.2-3.6"/><path d="M3.5 15.5l1.8 1.8 3.2-3.6"/><path d="M13 7h8"/><path d="M13 16h8"/></svg></button><button class="btn icon" type="button" data-act="link">🔗</button>
     <label class="btn icon image-btn" title="插入圖片"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><input type="file" id="imageUpload" accept="image/*"></label>
+    <button class="btn icon" type="button" data-act="email" id="btnEmail" title="寄送電郵" aria-label="寄送電郵"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7.5 8 6 8-6"/></svg></button>
     <button class="btn" type="button" data-act="ocr" id="btnOcr" title="OCR 文字辨識" aria-label="OCR 文字辨識">OCR</button>
     <button class="btn icon" type="button" data-act="wrap" id="btnWrap" title="自動換行" aria-label="自動換行"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M3 12h13a3 3 0 0 1 0 6h-1"/><path d="m13 16 2 2-2 2"/><path d="M3 18h6"/></svg></button><span class="sep"></span>
     <button class="btn" type="button" data-cmd="removeFormat">清除格式</button>
@@ -278,6 +315,34 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
 <input type="file" id="fileImport" accept=".json,application/json" class="hidden">
 <input type="file" id="ocrCam" accept="image/*" capture="environment" class="hidden">
 <input type="file" id="ocrPick" accept="image/*" class="hidden">
+
+<div id="mailModal" class="overlay" role="dialog" aria-modal="true" aria-label="寄送電郵"><div class="modal glass">
+ <div id="mailMain">
+  <div class="mail-head"><div class="mail-ico"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></div><div><h3>寄送筆記</h3><small id="mailNoteTitle"></small></div></div>
+  <div class="mail-lbl">收件人</div>
+  <div class="mail-to" id="mailTo"><input id="mailToInput" type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="輸入 email，按 Enter 加入"></div>
+  <div class="mail-recent" id="mailRecent"></div>
+  <div class="mail-lbl"><span>範本</span><button id="mailTplEdit" type="button">✎ 編輯此範本</button></div>
+  <div class="mail-tpls" id="mailTpls"></div>
+  <div class="mail-lbl">主旨</div>
+  <input id="mailSubject" class="field" type="text" autocomplete="off">
+  <div class="mail-lbl"><span>預覽</span><button id="mailPrevBtn" type="button">👁 顯示預覽</button></div>
+  <div class="mail-prev" id="mailPrev"><iframe sandbox title="電郵預覽"></iframe></div>
+  <div class="mail-msg" id="mailMsg"></div>
+  <div class="actions"><button class="btn" id="mailCancel" type="button">取消</button><button class="btn primary" id="mailSend" type="button">傳送</button></div>
+ </div>
+ <div id="mailEdit" class="hidden">
+  <div class="mail-head"><div class="mail-ico"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div><div><h3 id="mtHead">編輯範本</h3><small>範本會同步到 Supabase</small></div></div>
+  <div class="mail-lbl">範本名稱</div>
+  <input id="mtName" class="field" type="text" autocomplete="off" placeholder="例如：Carousell">
+  <div class="mail-lbl">主旨</div>
+  <input id="mtSubject" class="field" type="text" autocomplete="off">
+  <div class="mail-lbl">內容</div>
+  <textarea id="mtBody" class="field" spellcheck="false"></textarea>
+  <div class="mail-hint">可用變數：<code>{{content}}</code> 筆記內容　<code>{{title}}</code> 筆記標題　<code>{{date}}</code> 日期</div>
+  <div class="actions" style="justify-content:space-between"><button class="btn danger" id="mtDel" type="button">刪除</button><span style="display:flex;gap:8px"><button class="btn" id="mtCancel" type="button">返回</button><button class="btn primary" id="mtSave" type="button">儲存範本</button></span></div>
+ </div>
+</div></div>
 
 <div id="dlg" class="overlay" role="dialog" aria-modal="true"><div class="modal glass">
  <h3 id="dlgTitle"></h3><p id="dlgMsg"></p><input id="dlgInput" class="field hidden" type="text" autocomplete="off">
@@ -307,7 +372,7 @@ const DB={db:null,
  get(k){return new Promise((ok,no)=>{const q=this.db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})},
  set(k,v){return new Promise((ok,no)=>{const t=this.db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error)})}};
 
-let S={notes:[],folders:[],activeFolderId:'all',activeNoteId:null,theme:'dark',isWordWrap:true,toolbarOrder:null,toolbarTs:0};
+let S={notes:[],folders:[],activeFolderId:'all',activeNoteId:null,theme:'dark',isWordWrap:true,toolbarOrder:null,toolbarTs:0,emailTpls:null,emailTplTs:0};
 let online=navigator.onLine,sb=null,lastCloud=null,syncing=false,cloudT,saveT,autoT,selImg=null,savedRange=null,dragId=null,findRange=null,lastClear=null,trash=null,syncedSig=null,pendingDel=[],needPull=false,delT=null,loadedHtml='',loadedTitle='';
 const ed=$('editor'),titleEl=$('noteTitle'),status=t=>{
  $('saveStatus').textContent=t;
@@ -316,7 +381,7 @@ const ed=$('editor'),titleEl=$('noteTitle'),status=t=>{
  document.body.classList.toggle('is-offline',!navigator.onLine);
 };
 
-function apply(o){if(!o)return;S.notes=o.notes||[];S.folders=o.folders||[];S.activeFolderId=o.activeFolderId||'all';S.activeNoteId=o.activeNoteId||null;S.isWordWrap=o.isWordWrap!==false;S.theme=o.theme||S.theme;S.toolbarOrder=Array.isArray(o.toolbarOrder)?o.toolbarOrder:null;S.toolbarTs=o.toolbarTs||0;S.notes.forEach(n=>{if(n.folderId===undefined)n.folderId=null})}
+function apply(o){if(!o)return;S.notes=o.notes||[];S.folders=o.folders||[];S.activeFolderId=o.activeFolderId||'all';S.activeNoteId=o.activeNoteId||null;S.isWordWrap=o.isWordWrap!==false;S.theme=o.theme||S.theme;S.toolbarOrder=Array.isArray(o.toolbarOrder)?o.toolbarOrder:null;S.toolbarTs=o.toolbarTs||0;S.emailTpls=Array.isArray(o.emailTpls)?o.emailTpls:null;S.emailTplTs=o.emailTplTs||0;S.notes.forEach(n=>{if(n.folderId===undefined)n.folderId=null})}
 function persist(){clearTimeout(saveT);saveT=setTimeout(()=>{DB.set('state',S).catch(e=>console.warn(e));saveMeta()},300);
  if(online&&sb){if(isDirty()){clearTimeout(cloudT);cloudT=setTimeout(push,700)}else status(lastCloud?'已儲存至雲端':'就緒')}
  else status(online?'已存本機':'已存本機（離線）')}
@@ -331,7 +396,7 @@ function initSb(){
 
 /* ---------- 同步核心（v3）：以 updated_at 為準，雲端較新就採用雲端，舊本地不會覆蓋 ---------- */
 const tms=x=>x?(new Date(x).getTime()||0):0;
-const sigOf=()=>{try{return JSON.stringify([S.notes,S.folders])+(S.toolbarOrder?'|'+S.toolbarTs+JSON.stringify(S.toolbarOrder):'')}catch(e){return 'x'+Date.now()}};
+const sigOf=()=>{try{return JSON.stringify([S.notes,S.folders])+(S.toolbarOrder?'|'+S.toolbarTs+JSON.stringify(S.toolbarOrder):'')+(S.emailTpls?'|e'+S.emailTplTs+JSON.stringify(S.emailTpls):'')}catch(e){return 'x'+Date.now()}};
 const isDirty=()=>syncedSig!==null&&sigOf()!==syncedSig;
 async function saveMeta(){try{await DB.set('meta',{base:lastCloud,sig:syncedSig,pend:pendingDel})}catch(e){}}
 
@@ -358,6 +423,11 @@ function reconcile(r){
   if(!dirty||ct>=(S.toolbarTs||0)){S.toolbarOrder=cloud.toolbarOrder;S.toolbarTs=ct}
   else retained=true}
  else if(S.toolbarOrder)retained=true;
+ /* 電郵範本：同樣以時間較新者為準 */
+ if(Array.isArray(cloud.emailTpls)){const ct=cloud.emailTplTs||0;
+  if(!dirty||ct>=(S.emailTplTs||0)){S.emailTpls=cloud.emailTpls;S.emailTplTs=ct}
+  else retained=true}
+ else if(S.emailTpls)retained=true;
  const id=S.activeNoteId,fid=S.activeFolderId;
  S.notes=notes;S.folders=folders;S.notes.forEach(n=>{if(n.folderId===undefined)n.folderId=null});
  S.activeFolderId=(['all','uncategorized'].includes(fid)||S.folders.some(f=>f.id===fid))?fid:'all';
@@ -383,7 +453,7 @@ async function syncFromCloud(){if(!online||syncing||!initSb())return;const r=awa
 async function push(){const c=initSb();if(!c||!online||syncing)return;syncing=true;let ok=false;
  try{
   for(let t=0;t<4;t++){
-   const ts=new Date().toISOString(),sig=sigOf(),payload={notes:S.notes,folders:S.folders,activeFolderId:S.activeFolderId,activeNoteId:S.activeNoteId,theme:S.theme,isWordWrap:S.isWordWrap,toolbarOrder:S.toolbarOrder,toolbarTs:S.toolbarTs};
+   const ts=new Date().toISOString(),sig=sigOf(),payload={notes:S.notes,folders:S.folders,activeFolderId:S.activeFolderId,activeNoteId:S.activeNoteId,theme:S.theme,isWordWrap:S.isWordWrap,toolbarOrder:S.toolbarOrder,toolbarTs:S.toolbarTs,emailTpls:S.emailTpls,emailTplTs:S.emailTplTs};
    let res;
    if(lastCloud){
     res=await c.from('notepad_data').update({data:payload,updated_at:ts}).eq('id',ROW_ID).eq('updated_at',lastCloud).select('updated_at');
@@ -1325,6 +1395,162 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
   try{const blob=await prep(file);const data=await callApi(blob);const reused=newOcrNote(toHtml(data));toast(reused?'OCR 完成，已加到現有「OCR」筆記':'OCR 完成，已建立「OCR」筆記')}
   catch(err){console.warn('OCR',err);toast('OCR 失敗：'+(err&&err.message||err))}
   finally{busy=false;done()}}
+})();
+</script>
+<script>
+/* ================= 寄送電郵（EmailJS REST API，免登入、不需 SDK） ================= */
+(function(){
+ const CFG={service:'service_d9vspu1',template:'template_sb572pq',key:'uWIpVaBRjMqSKLEXZ',url:'https://api.emailjs.com/api/v1.0/email/send',maxBytes:48000};
+ const DEFAULT_TPL={id:'carousell',name:'Carousell',subject:'{{title}}',body:'非常感謝大家支持本Carousell網店，但由於onedrive 的營運費用日漸昂貴，為了\n\n1）維持本人對大家可以永久使用資源的承諾\n2）可以繼續以低成本售賣各種資源\n3) 更方便地觀看教學視頻\n\n所以本人將陸續將所有視頻資源上載到本人「巴德叔叔」的YouTube，以節省OneDrive嘅容量\n\n由於視頻是不公開嘅的形式，我只會提供給各位已買了資源的各位朋友\n\n視頻將會逐步轉移至 YouTube ,視頻連結將會放在「Youtube 教學視頻」的記事本檔案 (.txt file)，各位只需打開檔案 並複製 youtube 連結, 就可以用 YouTube 看視頻\n\n{{content}}\n\n再次感激大家嘅支持'};
+ const RK='np_mail_recent',EMAIL_RE=/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+ const m=$('mailModal'),toBox=$('mailTo'),toIn=$('mailToInput'),msgEl=$('mailMsg'),sendBtn=$('mailSend');
+ let to=[],selId='carousell',editId=null,sending=false;
+
+ const NONE_ID='__none__',NONE_TPL={id:NONE_ID,name:'只寄筆記',subject:'{{title}}',body:'{{content}}'};
+ const tpls=()=>S.emailTpls&&S.emailTpls.length?S.emailTpls:[DEFAULT_TPL];
+ const getTpl=id=>id===NONE_ID?NONE_TPL:(tpls().find(t=>t.id===id)||tpls()[0]);
+ const saveTpls=arr=>{S.emailTpls=arr;S.emailTplTs=Date.now();persist()};
+ const recent=()=>{try{const a=JSON.parse(localStorage.getItem(RK)||'[]');return Array.isArray(a)?a:[]}catch(e){return[]}};
+ const setMsg=(t,c)=>{msgEl.textContent=t||'';msgEl.className='mail-msg'+(c?' '+c:'')};
+
+ /* ---------- 筆記 → 電郵內容 ---------- */
+ const BLOCK=/^(DIV|P|LI|H[1-6]|TR|BLOCKQUOTE|PRE|UL|OL)$/;
+ function cleanForMail(html){
+  const doc=new DOMParser().parseFromString('<div id="r">'+html+'</div>','text/html'),r=doc.getElementById('r');
+  r.querySelectorAll('script,style,iframe,object,embed,link,meta,form,button,svg,textarea,select').forEach(e=>e.remove());
+  r.querySelectorAll('.checklist-item').forEach(it=>{const cb=it.querySelector('input[type=checkbox]'),tx=it.querySelector('.checklist-text'),d=doc.createElement('div');
+   d.append(doc.createTextNode(cb&&(cb.checked||cb.hasAttribute('checked'))?'☑ ':'☐ '));
+   if(tx)while(tx.firstChild)d.appendChild(tx.firstChild);it.replaceWith(d)});
+  r.querySelectorAll('input').forEach(i=>i.replaceWith(doc.createTextNode(i.type==='checkbox'?((i.checked||i.hasAttribute('checked'))?'☑ ':'☐ '):'')));
+  r.querySelectorAll('*').forEach(el=>{
+   [...el.attributes].forEach(a=>{const n=a.name.toLowerCase();
+    if(n.startsWith('on')||n.startsWith('data-')||['contenteditable','class','id','draggable','placeholder'].includes(n))el.removeAttribute(a.name)});
+   /* 白色文字在白底電郵會看不見 → 移除 */
+   const st=el.getAttribute('style');
+   if(st){const ns=st.replace(/(^|;|\s)color\s*:\s*(#fff(?:fff)?|white|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))\s*;?/ig,'$1').trim();ns?el.setAttribute('style',ns):el.removeAttribute('style')}
+   if(el.tagName==='FONT'&&/^(#fff(?:fff)?|white)$/i.test(el.getAttribute('color')||''))el.removeAttribute('color');
+   if(el.tagName==='A'){const h=el.getAttribute('href')||'';if(/^(https?:|mailto:|tel:)/i.test(h))el.setAttribute('target','_blank');else el.removeAttribute('href')}
+  });
+  let dropped=0;
+  r.querySelectorAll('img').forEach(im=>{const src=im.getAttribute('src')||'';
+   if(!/^https?:/i.test(src)){dropped++;im.replaceWith(doc.createTextNode('[圖片]'));return}
+   ['width','height'].forEach(a=>im.removeAttribute(a));im.setAttribute('style','max-width:100%;height:auto;border-radius:8px;margin:6px 0')});
+  r.dropped=dropped;return r}
+ function toText(root){
+  const c=root.cloneNode(true);
+  c.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
+  c.querySelectorAll('img').forEach(i=>i.replaceWith('\n[圖片] '+(i.getAttribute('src')||'')+'\n'));
+  c.querySelectorAll('li').forEach(l=>l.prepend('• '));
+  const blocks=[...c.querySelectorAll('div,p,li,h1,h2,h3,h4,h5,h6,tr,blockquote,pre')];
+  blocks.forEach(b=>{ /* 前面有同層文字（例如第一行沒包 div）→ 先換行 */
+   const p=b.previousSibling,pt=p?(p.textContent||''):'';if(p&&!(p.nodeType===1&&BLOCK.test(p.tagName))&&pt.length&&!pt.endsWith('\n'))b.before('\n')});
+  blocks.forEach(b=>{if(!b.querySelector('div,p,li,h1,h2,h3,h4,h5,h6,tr,blockquote,pre'))b.append('\n')});
+  return c.textContent.replace(/\u00a0/g,' ').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim()}
+ const noteData=()=>({title:(titleEl.value||'').trim()||'無標題',html:cleanHtml()});
+ function fill(str,title,content,date){return str.replace(/\{\{\s*title\s*\}\}/g,()=>title).replace(/\{\{\s*date\s*\}\}/g,()=>date).replace(/\{\{\s*content\s*\}\}/g,()=>content)}
+ function build(subjectOverride){
+  const {title,html}=noteData(),t=getTpl(selId),date=new Date().toLocaleString('zh-TW'),root=cleanForMail(html),
+   contentHtml=root.innerHTML,contentText=toText(root);
+  const bodyHtml='<div style="font:15px/1.7 -apple-system,\'Segoe UI\',\'PingFang TC\',\'Microsoft JhengHei\',sans-serif;color:#1e293b">'+
+   fill(esc(t.body).replace(/\n/g,'<br>'),esc(title),contentHtml,esc(date))+'</div>';
+  const bodyText=fill(t.body,title,contentText,date);
+  const subject=(subjectOverride!==undefined?subjectOverride:fill(t.subject||'{{title}}',title,contentText,date)).trim()||title;
+  return{title,date,subject,contentText,contentHtml,bodyHtml,bodyText,dropped:root.dropped,tplName:t.name}}
+
+ /* ---------- 收件人 chips ---------- */
+ function renderTo(){toBox.querySelectorAll('.mail-chip').forEach(c=>c.remove());
+  to.forEach((a,i)=>{const c=document.createElement('span');c.className='mail-chip';c.innerHTML='<span>'+esc(a)+'</span><button type="button" aria-label="移除" data-i="'+i+'">×</button>';toBox.insertBefore(c,toIn)})}
+ function addEmails(text){
+  const parts=String(text||'').split(/[\s,;，；]+/).filter(Boolean);let bad=[];
+  parts.forEach(p=>{if(EMAIL_RE.test(p)){if(!to.some(x=>x.toLowerCase()===p.toLowerCase()))to.push(p)}else bad.push(p)});
+  renderTo();renderRecent();
+  if(bad.length){setMsg('email 格式不正確：'+bad.join('、'),'err');toIn.value=bad.join(' ');return false}
+  toIn.value='';if(msgEl.classList.contains('err'))setMsg('');return true}
+ toBox.addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(b){to.splice(+b.dataset.i,1);renderTo();renderRecent();return}toIn.focus()});
+ toIn.addEventListener('keydown',e=>{
+  if(e.isComposing)return;
+  if(['Enter',',',';',' '].includes(e.key)&&toIn.value.trim()){e.preventDefault();addEmails(toIn.value)}
+  else if(e.key==='Backspace'&&!toIn.value&&to.length){to.pop();renderTo();renderRecent()}});
+ toIn.addEventListener('blur',()=>{if(toIn.value.trim())addEmails(toIn.value)});
+ toIn.addEventListener('paste',()=>setTimeout(()=>{if(/[\s,;]/.test(toIn.value.trim()))addEmails(toIn.value)},0));
+ function renderRecent(){const box=$('mailRecent'),list=recent().filter(a=>!to.some(x=>x.toLowerCase()===a.toLowerCase())).slice(0,6);
+  box.innerHTML=list.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');box.style.display=list.length?'':'none'}
+ $('mailRecent').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(b)addEmails(b.dataset.a)});
+
+ /* ---------- 範本 ---------- */
+ function renderTpls(){const box=$('mailTpls');box.innerHTML='';
+  $('mailTplEdit').style.visibility=selId===NONE_ID?'hidden':'visible';
+  [NONE_TPL,...tpls()].forEach(t=>{const b=document.createElement('button');b.type='button';b.className='mail-tpl'+(t.id===selId?' on':'');b.textContent=t.name;b.onclick=()=>{selId=t.id;$('mailSubject').value=build().subject;renderTpls();if($('mailPrev').classList.contains('show'))renderPrev()};box.appendChild(b)});
+  const a=document.createElement('button');a.type='button';a.className='mail-tpl add';a.textContent='＋ 新增';a.onclick=()=>openEdit(null);box.appendChild(a);
+  const on=box.querySelector('.on');if(on&&on.scrollIntoView)on.scrollIntoView({block:'nearest',inline:'center'})}
+ $('mailTplEdit').onclick=()=>openEdit(selId);
+ function openEdit(id){editId=id;const t=id?getTpl(id):{name:'',subject:'{{title}}',body:'{{content}}'};
+  $('mtHead').textContent=id?'編輯範本':'新增範本';$('mtName').value=t.name;$('mtSubject').value=t.subject||'';$('mtBody').value=t.body||'';
+  $('mtDel').style.visibility=(id&&tpls().length>1)?'visible':'hidden';
+  $('mailMain').classList.add('hidden');$('mailEdit').classList.remove('hidden');setTimeout(()=>$(id?'mtBody':'mtName').focus(),120)}
+ function closeEdit(){$('mailEdit').classList.add('hidden');$('mailMain').classList.remove('hidden');$('mailSubject').value=build().subject;renderTpls();if($('mailPrev').classList.contains('show'))renderPrev()}
+ $('mtCancel').onclick=closeEdit;
+ $('mtSave').onclick=()=>{const name=$('mtName').value.trim();if(!name){$('mtName').focus();return toast('請輸入範本名稱')}
+  const body=$('mtBody').value;if(!/\{\{\s*content\s*\}\}/.test(body))toast('提醒：範本內容沒有 {{content}}，筆記內容不會被寄出');
+  const arr=tpls().map(t=>({...t})),obj={id:editId||('t'+Date.now().toString(36)),name,subject:$('mtSubject').value.trim()||'{{title}}',body};
+  const i=arr.findIndex(t=>t.id===obj.id);if(i>=0)arr[i]=obj;else arr.push(obj);
+  saveTpls(arr);selId=obj.id;toast('已儲存範本「'+name+'」');closeEdit()};
+ $('mtDel').onclick=async()=>{const t=getTpl(editId);if(!t||tpls().length<2)return;
+  if(!await dialog({title:'刪除範本',msg:'確定刪除「'+t.name+'」？',ok:'刪除',danger:1}))return;
+  const arr=tpls().filter(x=>x.id!==t.id);saveTpls(arr);selId=(arr.find(x=>x.name==='Carousell')||arr[0]).id;closeEdit()};
+
+ /* ---------- 預覽 ---------- */
+ function renderPrev(){const b=build($('mailSubject').value);
+  $('mailPrev').querySelector('iframe').srcdoc='<meta charset="utf-8"><body style="margin:0;padding:16px;background:#fff;word-break:break-word">'+b.bodyHtml+'</body>'}
+ $('mailPrevBtn').onclick=()=>{const p=$('mailPrev'),on=!p.classList.contains('show');p.classList.toggle('show',on);$('mailPrevBtn').textContent=on?'🙈 隱藏預覽':'👁 顯示預覽';if(on)renderPrev()};
+
+ /* ---------- 開啟／關閉 ---------- */
+ function openMail(){
+  const root=cleanForMail(cleanHtml());if(!toText(root).trim()&&!root.querySelector('img'))return toast('目前筆記沒有內容可寄送');
+  to=[];sending=false;setMsg('');toIn.value='';
+  try{selId=localStorage.getItem('np_mail_tpl')||'carousell'}catch(e){selId='carousell'}
+  if(selId!==NONE_ID&&!tpls().some(t=>t.id===selId))selId=NONE_ID;
+  $('mailNoteTitle').textContent=noteData().title;
+  $('mailEdit').classList.add('hidden');$('mailMain').classList.remove('hidden');
+  $('mailPrev').classList.remove('show');$('mailPrevBtn').textContent='👁 顯示預覽';
+  sendBtn.disabled=false;sendBtn.innerHTML='傳送';
+  renderTo();renderRecent();renderTpls();$('mailSubject').value=build().subject;
+  m.classList.add('show');setTimeout(()=>toIn.focus(),220)}
+ function closeMail(){if(sending)return;m.classList.remove('show');try{document.activeElement.blur()}catch(e){}}
+ $('btnEmail').addEventListener('click',openMail);
+ $('mailCancel').onclick=closeMail;
+ m.addEventListener('mousedown',e=>{if(e.target===m)closeMail()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m.classList.contains('show')){if(!$('mailEdit').classList.contains('hidden'))closeEdit();else closeMail()}});
+
+ /* ---------- 傳送 ---------- */
+ async function send(){
+  if(sending)return;setMsg('');
+  if(toIn.value.trim()&&!addEmails(toIn.value))return;
+  if(!to.length){setMsg('請先輸入收件人 email','err');toIn.focus();return}
+  if(!navigator.onLine){setMsg('目前離線，無法寄出。連線後再試。','err');return}
+  const b=build($('mailSubject').value),
+   params={to_email:to.join(','),email:to.join(','),to:to.join(','),from_name:'J.Law Notepad',name:'J.Law Notepad',
+    subject:b.subject,title:b.title,note_title:b.title,template_name:b.tplName,date:b.date,
+    message:b.bodyText,message_html:b.bodyHtml,content:b.contentText,content_html:b.contentHtml,
+    body:b.bodyText,text:b.bodyText,html:b.bodyHtml,note:b.contentText,notes:b.contentText,note_content:b.contentText,user_message:b.bodyText,description:b.bodyText},
+   payload=JSON.stringify({service_id:CFG.service,template_id:CFG.template,user_id:CFG.key,template_params:params}),
+   size=new Blob([payload]).size;
+  if(size>CFG.maxBytes){setMsg('內容太大（約 '+Math.round(size/1024)+' KB），EmailJS 單封上限約 50 KB。\n請縮短筆記，或移除大段內容後再寄。','err');return}
+  sending=true;sendBtn.disabled=true;sendBtn.innerHTML='<span class="mail-spin"></span>傳送中…';
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);
+  try{
+   const r=await fetch(CFG.url,{method:'POST',headers:{'Content-Type':'application/json'},body:payload,signal:ac.signal}),txt=await r.text();
+   if(!r.ok)throw new Error(txt||('HTTP '+r.status));
+   try{localStorage.setItem(RK,JSON.stringify([...to,...recent().filter(a=>!to.some(x=>x.toLowerCase()===a.toLowerCase()))].slice(0,8)))}catch(e){}
+   try{localStorage.setItem('np_mail_tpl',selId)}catch(e){}
+   sending=false;closeMail();haptic(14);
+   toast('✅ 已寄出給 '+(to.length>1?to[0]+' 等 '+to.length+' 人':to[0])+(b.dropped?'（'+b.dropped+' 張本機圖片未附上）':''));
+  }catch(e){
+   sending=false;sendBtn.disabled=false;sendBtn.innerHTML='重新傳送';
+   setMsg('寄送失敗：'+(e.name==='AbortError'?'連線逾時，請檢查網路':(e.message||'未知錯誤')),'err');
+  }finally{clearTimeout(tm)}}
+ sendBtn.onclick=send;
+ $('mailSubject').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)send()});
 })();
 </script>
 </body>
