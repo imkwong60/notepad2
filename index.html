@@ -88,7 +88,8 @@ mark{background:#fde047;color:#111;border-radius:4px;padding:0 2px}
 #editor img{max-width:100%;height:auto;border-radius:12px;margin:6px 0;cursor:pointer}
 #editor img.sel{outline:3px solid var(--acc)}
 .checklist-item{display:flex;gap:8px;align-items:flex-start;margin:4px 0;transition:opacity .28s var(--ease-out),transform .28s var(--ease-out),filter .28s}
-.checklist-item input{width:18px;height:18px;margin-top:5px;accent-color:var(--acc);flex:none}
+.checklist-item input{-webkit-appearance:none;appearance:none;width:22px;height:22px;margin:4px 0 0;border-radius:50%;border:1.8px solid var(--mut);background:transparent center/14px no-repeat;cursor:pointer;flex:none;transition:background-color .25s var(--ease-out),border-color .25s var(--ease-out)}
+.checklist-item input:checked{background-color:var(--acc);border-color:var(--acc);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")}
 .checklist-text{flex:1;outline:0;min-height:1.5em;transition:opacity .28s,text-decoration-color .28s}
 .checklist-item.checked{opacity:.62;transform:scale(.985);filter:saturate(.85)}
 .checklist-item.checked .checklist-text{text-decoration:line-through;text-decoration-color:var(--mut);opacity:.75}
@@ -164,6 +165,18 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
 }
 @media (min-width:900px){#btnBack,#btnNew,#btnMore{display:none}.sheet,.sheet-backdrop{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+/* 右滑返回：邊緣箭咀回饋 */
+#swipeHint{position:fixed;left:0;top:50%;margin-top:-22px;width:44px;height:44px;border-radius:50%;z-index:300;display:none;align-items:center;justify-content:center;pointer-events:none;opacity:0;transform:translateX(-48px) scale(.6);color:var(--tx);background:var(--gl2);border:1px solid var(--bd);box-shadow:var(--sh);-webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);transition:background .2s,color .2s,border-color .2s}
+#swipeHint.on{display:flex}
+#swipeHint.armed{background:linear-gradient(135deg,#4f8cff,#8a63ff);color:#fff;border-color:transparent}
+@media (max-width:899px){
+ body.swiping #editorPane,body.swiping #listPane{transition:none!important}
+ /* 手機列表：搜尋列預設收起，下拉先顯示 */
+ #searchRow{max-height:0;opacity:0;visibility:hidden;overflow:hidden;padding:0;transition:max-height .32s var(--ease-out),opacity .25s var(--ease-out),visibility 0s linear .32s}
+ #searchRow .field{margin:6px 0}
+ #searchRow.open{max-height:52px;opacity:1;visibility:visible;transition:max-height .32s var(--ease-out),opacity .25s var(--ease-out),visibility 0s}
+ #searchRow.pulling{transition:none}
+}
 </style>
 </head>
 <body class="mode-list">
@@ -172,10 +185,11 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
   <header class="bar">
    <h1>J.Law Notepad</h1>
    <span class="offline-pill" title="目前離線">離線</span>
+   <button class="btn icon only-mobile" id="btnSearch" type="button" aria-label="搜尋">🔍</button>
    <button class="btn icon" id="btnTheme" type="button" aria-label="切換深淺色">🌙</button>
    <button class="btn primary only-desktop" id="btnNewTop" type="button">＋ 新增</button>
   </header>
-  <div class="row"><input id="noteSearch" class="field" type="search" placeholder="搜尋筆記標題或內容…" autocomplete="off"></div>
+  <div class="row" id="searchRow"><input id="noteSearch" class="field" type="search" placeholder="搜尋筆記標題或內容…" autocomplete="off"></div>
   <div class="row bar">
    <nav class="pillnav glass" id="folderNav" aria-label="資料夾"><div class="track"><span class="pill-thumb" id="folderThumb"></span><span id="folderItems" style="display:inline-flex;gap:2px"></span></div></nav>
    <button class="btn icon" id="btnAddFolder" type="button" aria-label="新增資料夾">＋</button>
@@ -230,6 +244,7 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
  </section>
 </div>
 
+<div id="swipeHint" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></div>
 <div id="sheetBackdrop" class="sheet-backdrop"></div>
 <div id="sheet" class="sheet glass" role="dialog" aria-label="更多">
  <div class="grab"></div>
@@ -507,20 +522,51 @@ function toggleHl(color){ed.focus();const s=getSelection();if(!s.rangeCount||!ed
  const old=rgbOf(color);
  ed.querySelectorAll('[style*="background"]').forEach(el=>{if(!r.intersectsNode(el))return;const b=el.style.backgroundColor;if(!b||b==='transparent'||b==='rgba(0, 0, 0, 0)'||rgbOf(b)===old){el.style.removeProperty('background-color');el.style.removeProperty('background');if(!el.getAttribute('style'))el.removeAttribute('style');if(el.tagName==='SPAN'&&!el.attributes.length)el.replaceWith(...el.childNodes)}});
  onInput()}
-function chk(h=''){return`<div class="checklist-item" contenteditable="false"><input type="checkbox" class="checklist-checkbox"><div class="checklist-text" contenteditable="true" data-placeholder="待辦事項…">${h}</div></div>`}
+function chk(h='',mark){return`<div class="checklist-item" contenteditable="false"><input type="checkbox" class="checklist-checkbox"><div class="checklist-text" contenteditable="true" data-placeholder="待辦事項…"${mark?' data-new="1"':''}>${h}</div></div>`}
+function focusAt(el,end){el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(!end);const s=getSelection();s.removeAllRanges();s.addRange(r)}
+function chkTextOf(e){const t=e&&e.target&&e.target.closest?e.target.closest('.checklist-text'):null;if(t)return t;
+ const s=getSelection();let a=s.rangeCount?s.anchorNode:null;if(a&&a.nodeType===3)a=a.parentElement;return a&&a.closest?a.closest('.checklist-text'):null}
+const chkEmpty=t=>!t.textContent.replace(/[\u200b\u00a0]/g,'').trim();
+/* Enter：空項目 → 離開清單；有內容 → 於游標處切開，新項目接住後半段 */
+function chkEnter(t){const item=t.closest('.checklist-item');if(!item)return;
+ if(chkEmpty(t)){const nx=item.nextElementSibling;
+  if(nx&&nx.tagName==='DIV'&&!nx.classList.contains('checklist-item')&&!nx.textContent.trim()&&!nx.querySelector('img')){item.remove();focusAt(nx)}
+  else{const d=document.createElement('div');d.innerHTML='<br>';item.replaceWith(d);focusAt(d)}
+  onInput();return}
+ let tail='';const s=getSelection();
+ if(s.rangeCount&&t.contains(s.anchorNode)){const r=s.getRangeAt(0);if(!r.collapsed)r.deleteContents();
+  const tr=document.createRange();tr.setStart(r.endContainer,r.endOffset);tr.setEnd(t,t.childNodes.length);
+  const tmp=document.createElement('div');tmp.appendChild(tr.extractContents());tail=(tmp.textContent.trim()||tmp.querySelector('img'))?tmp.innerHTML:''}
+ const d=document.createElement('div');d.innerHTML=chk(tail);const ni=d.firstElementChild;item.after(ni);
+ focusAt(ni.querySelector('.checklist-text'));onInput()}
+function chkBack(t){const item=t.closest('.checklist-item'),p=item.previousElementSibling;item.remove();
+ const pt=p&&p.querySelector&&p.querySelector('.checklist-text');if(pt)focusAt(pt,true);else ed.focus();onInput()}
+/* 勾選微互動：彈跳（用 WAAPI，不會把 class 存入筆記內容） */
+function popCheck(box,item){if(!box.animate||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ const o={duration:440,easing:'cubic-bezier(.34,1.2,.64,1)'};
+ box.animate([{transform:'scale(1)'},{transform:'scale(1.4)',offset:.35},{transform:'scale(.88)',offset:.65},{transform:'scale(1)'}],o);
+ item.animate([{transform:'scale(1)'},{transform:'scale(1.03)',offset:.4},{transform:'scale(.985)'}],{duration:380,easing:'ease-out'})}
 $('formatBar').addEventListener('mousedown',e=>{if(!e.target.closest('label'))e.preventDefault()});
 $('formatBar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.cmd==='hiliteColor'){toggleHl(b.dataset.val);return}
  if(b.dataset.cmd){exec(b.dataset.cmd,b.dataset.val||null);return}
  const a=b.dataset.act;
  if(a==='size+'||a==='size-'){const s=parseInt(document.queryCommandValue('fontSize'))||3;exec('fontSize',Math.max(1,Math.min(7,s+(a==='size+'?1:-1))))}
- else if(a==='check'){ed.focus();document.execCommand('insertHTML',false,chk()+'<div><br></div>');setTimeout(()=>{const t=[...ed.querySelectorAll('.checklist-text')].pop();if(t)t.focus()},30);onInput()}
+ else if(a==='check'){ed.focus();const inT=chkTextOf(null);
+  if(inT){chkEnter(inT)}
+  else{document.execCommand('insertHTML',false,chk('',1)+'<div><br></div>');const t=ed.querySelector('.checklist-text[data-new]');if(t){t.removeAttribute('data-new');focusAt(t)}onInput()}}
  else if(a==='link')addLink();
  else if(a==='wrap'){S.isWordWrap=!S.isWordWrap;ed.classList.toggle('nowrap',!S.isWordWrap);b.classList.toggle('on',S.isWordWrap);persist();toast(S.isWordWrap?'已開啟自動換行':'已關閉自動換行')}});
-ed.addEventListener('change',e=>{if(e.target.type==='checkbox'){const i=e.target.closest('.checklist-item');i.classList.toggle('checked',e.target.checked);e.target.toggleAttribute('checked',e.target.checked);onInput()}});
-ed.addEventListener('keydown',e=>{const t=e.target.closest&&e.target.closest('.checklist-text');if(!t)return;const item=t.closest('.checklist-item');
- if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();const d=document.createElement('div');d.innerHTML=chk();item.after(d.firstElementChild);item.nextElementSibling.querySelector('.checklist-text').focus();onInput()}
- else if(e.key==='Backspace'&&!t.textContent){e.preventDefault();const p=item.previousElementSibling;item.remove();const pt=p&&p.querySelector&&p.querySelector('.checklist-text');if(pt){pt.focus();const r=document.createRange();r.selectNodeContents(pt);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r)}else ed.focus();onInput()}});
+ed.addEventListener('change',e=>{if(e.target.type==='checkbox'){const i=e.target.closest('.checklist-item');i.classList.toggle('checked',e.target.checked);e.target.toggleAttribute('checked',e.target.checked);if(e.target.checked){haptic(14);popCheck(e.target,i)}onInput()}});
+/* 桌面用 keydown；手機虛擬鍵盤 keydown 常是 229/Unidentified，改靠 beforeinput（insertParagraph / insertLineBreak）處理換行 */
+let shiftEnter=false;
+ed.addEventListener('keydown',e=>{shiftEnter=e.key==='Enter'&&e.shiftKey;if(e.isComposing||e.keyCode===229)return;
+ const t=chkTextOf(e);if(!t)return;
+ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();chkEnter(t)}
+ else if(e.key==='Backspace'&&chkEmpty(t)){e.preventDefault();chkBack(t)}});
+ed.addEventListener('beforeinput',e=>{if(e.isComposing)return;const it=e.inputType;
+ if(it==='insertParagraph'||(it==='insertLineBreak'&&!shiftEnter)){const t=chkTextOf(e);if(!t)return;e.preventDefault();chkEnter(t)}
+ else if(it==='deleteContentBackward'){const t=chkTextOf(e);if(t&&chkEmpty(t)){e.preventDefault();chkBack(t)}}});
 async function addLink(){const s=getSelection();if(s.rangeCount)savedRange=s.getRangeAt(0);const u=await dialog({title:'插入超連結',input:'https://example.com'});if(!u||!u.trim())return;
  ed.focus();if(savedRange){s.removeAllRanges();s.addRange(savedRange)}exec('createLink',/^https?:\/\//i.test(u.trim())?u.trim():'https://'+u.trim())}
 ed.addEventListener('paste',e=>{const cd=e.clipboardData;for(const it of cd.items)if(it.type.startsWith('image')){e.preventDefault();insertImg(it.getAsFile());return}
@@ -754,28 +800,93 @@ $('btnMore').onclick=()=>sheet(true);$('sheetBackdrop').onclick=()=>sheet(false)
 $('sheet').onclick=e=>{const b=e.target.closest('[data-sheet]');if(!b)return;sheet(false);setTimeout(()=>({pin:()=>pinNote(),move:()=>moveNote(),export:openExport,import:()=>$('fileImport').click(),clear:clearNote,delete:()=>delNote(),close:()=>{}})[b.dataset.sheet](),250)};
 
 
-/* Edge swipe back (mobile)：需由左緣開始，水平明顯大於垂直，鬆手後才返回 */
+/* Edge swipe back (mobile)：編輯頁跟手移動、下層列表漸現、邊緣顯示箭咀；過門檻鬆手返回，否則彈回 */
 (function(){
- let x0=0,y0=0,tracking=false,armed=false;
- const EDGE=18, MIN_DX=120, MAX_DY_RATIO=0.45;
+ const pane=$('editorPane'),lp=$('listPane'),hint=$('swipeHint');
+ const EDGE=24,commitDx=()=>Math.min(110,innerWidth*.3);
+ let x0=0,y0=0,t0=0,tracking=false,dragging=false,dx=0,armed=false;
+ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ function cleanup(){['transform','opacity','visibility'].forEach(k=>{pane.style[k]='';lp.style[k]=''});
+  hint.classList.remove('on','armed');hint.style.cssText=''}
+ function finish(commit){
+  document.body.classList.remove('swiping');void pane.offsetWidth;
+  hint.style.transition='opacity .25s,transform .25s,background .2s,color .2s';hint.style.opacity='0';
+  if(commit){
+   const a=document.activeElement;if(a&&a.blur&&(ed.contains(a)||a===titleEl))a.blur();
+   pane.style.transform='translateX(100%)';
+   $('btnBack').click();
+  }else{
+   pane.style.transform='translateX(0)';lp.style.opacity='0';lp.style.transform='translateX(-22%)';
+  }
+  setTimeout(cleanup,360);
+ }
  document.addEventListener('touchstart',e=>{
+  tracking=dragging=armed=false;
   if(!MOBILE()||!document.body.classList.contains('mode-editor'))return;
-  const t=e.touches[0];
-  if(t.clientX>EDGE)return;
-  x0=t.clientX;y0=t.clientY;tracking=true;armed=false;
+  const t=e.touches[0];if(t.clientX>EDGE)return;
+  x0=t.clientX;y0=t.clientY;t0=Date.now();dx=0;tracking=true;
  },{passive:true});
  document.addEventListener('touchmove',e=>{
   if(!tracking)return;
-  const t=e.touches[0],dx=t.clientX-x0,dy=Math.abs(t.clientY-y0);
-  /* 垂直滑動為主 → 取消，避免同列表／編輯捲動衝突 */
-  if(dy>24&&dy>Math.abs(dx)*0.8){tracking=false;armed=false;return}
-  armed = dx>=MIN_DX && Math.abs(dx)>=dy/MAX_DY_RATIO;
- },{passive:true});
+  const t=e.touches[0];dx=t.clientX-x0;const dy=Math.abs(t.clientY-y0);
+  if(!dragging){
+   if(dy>14&&dy>dx){tracking=false;return}            /* 垂直為主 → 交返捲動 */
+   if(dx>10&&dx>dy*1.2){dragging=true;document.body.classList.add('swiping');lp.style.visibility='visible';hint.classList.add('on')}
+   else return;
+  }
+  if(e.cancelable)e.preventDefault();
+  dx=Math.max(0,dx);
+  const p=clamp(dx/(pane.offsetWidth||innerWidth),0,1),pr=clamp(dx/commitDx(),0,1);
+  pane.style.transform='translateX('+dx+'px)';
+  lp.style.opacity=String(.35+.65*p);lp.style.transform='translateX('+(-22*(1-p))+'%)';
+  hint.style.opacity=String(pr);hint.style.transform='translateX('+(-48+58*pr)+'px) scale('+(.6+.4*pr)+')';
+  const arm=dx>=commitDx();
+  if(arm!==armed){armed=arm;hint.classList.toggle('armed',arm);if(arm)haptic(10)}
+ },{passive:false});
  document.addEventListener('touchend',()=>{
-  if(tracking&&armed){haptic(12);$('btnBack').click()}
-  tracking=false;armed=false;
+  if(!tracking)return;
+  const was=dragging;tracking=false;dragging=false;
+  if(!was)return;
+  const v=dx/Math.max(1,Date.now()-t0);                 /* 快速甩動亦可返回 */
+  finish(dx>=commitDx()||(dx>50&&v>.6));
  },{passive:true});
- document.addEventListener('touchcancel',()=>{tracking=false;armed=false},{passive:true});
+ document.addEventListener('touchcancel',()=>{
+  if(dragging){finish(false)}
+  tracking=dragging=armed=false;
+ },{passive:true});
+})();
+
+/* 手機列表：搜尋列預設隱藏，下拉（pull down）漸變出現；上捲或失焦且無內容時收起 */
+(function(){
+ const row=$('searchRow'),list=$('notesList'),inp=$('noteSearch'),btn=$('btnSearch'),MAXH=50;
+ let open=false,tracking=false,pulling=false,y0=0,h=0;
+ const setOpen=v=>{open=v;row.classList.toggle('open',v)};
+ const settle=v=>{row.classList.remove('pulling');void row.offsetWidth;row.style.maxHeight=row.style.opacity=row.style.visibility='';setOpen(v)};
+ list.addEventListener('touchstart',e=>{
+  tracking=pulling=false;
+  if(!MOBILE()||open||list.scrollTop>0||e.target.closest('.grip'))return;
+  y0=e.touches[0].clientY;h=0;tracking=true;
+ },{passive:true});
+ list.addEventListener('touchmove',e=>{
+  if(!tracking)return;
+  const dy=e.touches[0].clientY-y0;
+  if(!pulling){
+   if(dy<-4||list.scrollTop>0){tracking=false;return}
+   if(dy>6){pulling=true;row.classList.add('pulling');row.style.visibility='visible'}else return;
+  }
+  if(e.cancelable)e.preventDefault();
+  h=Math.min(MAXH,Math.max(0,dy)*.55);                  /* 阻尼 */
+  row.style.maxHeight=h+'px';row.style.opacity=String(Math.min(1,h/MAXH));
+ },{passive:false});
+ const end=()=>{if(!pulling){tracking=false;return}
+  const go=h>=MAXH*.7;tracking=pulling=false;settle(go);if(go)haptic(8)};
+ list.addEventListener('touchend',end,{passive:true});
+ list.addEventListener('touchcancel',end,{passive:true});
+ list.addEventListener('scroll',()=>{if(open&&list.scrollTop>40&&!inp.value.trim()&&document.activeElement!==inp)setOpen(false)},{passive:true});
+ inp.addEventListener('blur',()=>{if(!inp.value.trim())setTimeout(()=>{if(document.activeElement!==inp)setOpen(false)},150)});
+ btn.addEventListener('click',()=>{
+  if(open&&!inp.value.trim()&&document.activeElement!==inp){setOpen(false);return}
+  setOpen(true);setTimeout(()=>inp.focus(),60)});
 })();
 
 /* Long-press context on note list (mobile) */
