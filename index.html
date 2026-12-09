@@ -146,7 +146,7 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
 .only-mobile{display:none}
 @media (max-width:899px){
  .only-desktop,.desk-only{display:none!important}.only-mobile{display:inline-flex}
- #app{display:block;position:relative;overflow:hidden}
+ #app{display:block;position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);overflow:hidden}
  #listPane,#editorPane{position:absolute;inset:var(--st) 0 0 0;width:auto;padding:12px calc(12px + var(--sr)) 0 calc(12px + var(--sl));transition:transform .32s var(--ease-out),opacity .28s var(--ease-out),visibility .28s;overscroll-behavior:none;-webkit-overflow-scrolling:auto}
  #editorPane{transform:translateX(100%);opacity:0;visibility:hidden;padding-bottom:0!important}
  body.mode-editor #editorPane{transform:none;opacity:1;visibility:visible}
@@ -155,7 +155,9 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
  #editorContainer.paper{touch-action:pan-y;overscroll-behavior:none}
  #imgOverlay{flex-wrap:wrap}
  #editorPane>header{order:-2}
- #formatWrap{order:-1;position:static;padding:4px 0 8px}
+ #formatWrap{order:99;position:static;flex:none;padding:6px 0 calc(var(--sb) + 6px)}
+ body.kb-open #formatWrap{padding-bottom:6px}
+ #editorPane .status-bar{padding-bottom:4px}
  #formatWrap #formatBar{pointer-events:auto;box-shadow:var(--sh);-webkit-mask-image:linear-gradient(to right,transparent,black 4%,black 96%,transparent);mask-image:linear-gradient(to right,transparent,black 4%,black 96%,transparent)}
  #formatBar{box-shadow:var(--sh)}
  body.mode-list #formatWrap{visibility:hidden;pointer-events:none}
@@ -918,6 +920,32 @@ document.addEventListener('click',e=>{const b=e.target.closest('.btn,.pill,.note
 
 /* Boot */
 
+/* 手機：整個 app 高度 = 可視視口高度（鍵盤彈出時自動縮短），工具列排在最底 → 永遠貼住鍵盤頂，編輯區自動縮短不會被遮 */
+(function(){
+ const vv=window.visualViewport,root=document.documentElement;
+ let raf=0;
+ const keepCaret=()=>{const s=getSelection();if(!s.rangeCount||!ed.contains(s.anchorNode))return;
+  const sc=$('editorScroll');if(!sc)return;let r=s.getRangeAt(0).cloneRange();r.collapse(false);
+  let rc=r.getClientRects()[0];if(!rc){const n=s.anchorNode.nodeType===3?s.anchorNode.parentElement:s.anchorNode;rc=n&&n.getBoundingClientRect&&n.getBoundingClientRect()}
+  if(!rc)return;const bc=sc.getBoundingClientRect(),m=24;
+  if(rc.bottom>bc.bottom-m)sc.scrollTop+=rc.bottom-bc.bottom+m;
+  else if(rc.top<bc.top+m&&sc.scrollTop>0)sc.scrollTop-=bc.top-rc.top+m};
+ const upd=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
+  if(!MOBILE()){root.style.removeProperty('--vvh');root.style.removeProperty('--vvt');document.body.classList.remove('kb-open');return}
+  const h=vv?vv.height:innerHeight,t=vv?vv.offsetTop:0;
+  root.style.setProperty('--vvh',h+'px');root.style.setProperty('--vvt',t+'px');
+  const a=document.activeElement,typing=!!a&&(a===titleEl||ed.contains(a));
+  document.body.classList.toggle('kb-open',typing);
+  if(typing)keepCaret()})};
+ if(vv){vv.addEventListener('resize',upd);vv.addEventListener('scroll',upd)}
+ addEventListener('resize',upd);addEventListener('orientationchange',upd);
+ addEventListener('focusin',()=>{upd();[100,250,500].forEach(t=>setTimeout(upd,t))});
+ addEventListener('focusout',()=>setTimeout(upd,100));
+ /* iOS 會把整頁往上捲，強制歸位（app 本身已跟 visualViewport 定位） */
+ addEventListener('scroll',()=>{if(MOBILE()&&(scrollY||scrollX))scrollTo(0,0)},{passive:true});
+ ed.addEventListener('input',()=>{if(MOBILE())keepCaret()});
+ upd();
+})();
 function boot2(){theme();if(!S.notes.length)return newNote(false);if(!cur())S.activeNoteId=S.notes[0].id;render();load()}
 (async function(){
  try{await DB.open();
