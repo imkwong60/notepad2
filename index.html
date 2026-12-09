@@ -184,7 +184,6 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
    <div class="sp"></div>
    <span class="offline-pill" id="offlinePill" title="目前離線，變更只會存本機">離線</span>
    <button class="btn desk-only" id="btnImport" type="button">⬇ 匯入</button>
-   <button class="btn desk-only" id="btnCloud" type="button">☁ 雲端</button>
    <button class="btn desk-only" id="btnExport" type="button">⬆ 匯出</button>
    <button class="btn desk-only" id="btnPin" type="button">📌 置頂</button>
    <button class="btn desk-only" id="btnClear" type="button">🧹 清除</button>
@@ -231,7 +230,6 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
  <button class="btn" type="button" data-sheet="move">📁 移至資料夾</button>
  <button class="btn" type="button" data-sheet="export">⬆️ 匯出…</button>
  <button class="btn" type="button" data-sheet="import">⬇️ 匯入 JSON</button>
- <button class="btn" type="button" data-sheet="cloud">☁️ 從雲端重新載入</button>
  <button class="btn" type="button" data-sheet="clear">🧹 清空內容</button>
  <button class="btn danger" type="button" data-sheet="delete">🗑 刪除筆記</button>
  <button class="btn" type="button" data-sheet="close" style="justify-content:center">取消</button>
@@ -509,8 +507,16 @@ function insertImg(file){const ec=$('editorScroll')||$('editorContainer');const 
   setTimeout(place,120);setTimeout(place,350)}
  onInput();toast('已成功插入圖片')};im.src=ev.target.result};r.readAsDataURL(file)}
 ed.addEventListener('click',e=>{const a=e.target.closest('a');if(a&&a.href){open(a.href,'_blank','noopener');return}
- if(e.target.tagName==='IMG'){hideImg();selImg=e.target;selImg.classList.add('sel');const ir=selImg.getBoundingClientRect(),sc=$('editorScroll')||$('editorContainer'),ec=$('editorContainer'),cr=ec.getBoundingClientRect(),o=$('imgOverlay');
-  o.style.display='flex';o.style.top=Math.max(0,ir.top-cr.top+sc.scrollTop-48)+'px';o.style.left=Math.max(4,Math.min(ir.left-cr.left,ec.clientWidth-o.offsetWidth-4))+'px'}else hideImg()});
+ if(e.target.tagName==='IMG'){hideImg();selImg=e.target;selImg.classList.add('sel');
+  const ir=selImg.getBoundingClientRect(),ec=$('editorContainer'),cr=ec.getBoundingClientRect(),o=$('imgOverlay');
+  /* overlay 在 editorContainer 內（非捲動層），用 viewport 座標對齊圖片頂部 */
+  o.style.display='flex';
+  const oh=o.offsetHeight||40;
+  let top=ir.top-cr.top-oh-6; /* 優先放在圖片上方 */
+  if(top<4)top=Math.max(4,ir.top-cr.top+6); /* 頂部空間不足則貼在圖片頂內側 */
+  o.style.top=top+'px';
+  o.style.left=Math.max(4,Math.min(ir.left-cr.left,ec.clientWidth-o.offsetWidth-4))+'px';
+ }else hideImg()});
 function hideImg(){if(selImg){selImg.classList.remove('sel');selImg=null}$('imgOverlay').style.display='none'}
 $('imgOverlay').onmousedown=e=>e.preventDefault();
 $('imgOverlay').onclick=e=>{const b=e.target.closest('button');if(!b||!selImg)return;if(b.id==='imgDel'){selImg.remove();toast('已刪除圖片')}else selImg.style.width=b.dataset.size;hideImg();onInput()};
@@ -553,7 +559,7 @@ $('fileImport').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new 
  else{const m=new Map(S.notes.map(n=>[n.id,n]));notes.forEach(n=>m.set(n.id,n));S.notes=[...m.values()];if(folders){const fm=new Map(S.folders.map(x=>[x.id,x]));folders.forEach(x=>fm.set(x.id,x));S.folders=[...fm.values()]}}
  S.activeNoteId=S.notes[0]&&S.notes[0].id;render();load();persist();toast((mode==='merge'?'筆記已合併匯入':'筆記匯入成功')+'（'+S.notes.length+' 則）')}
  catch(err){console.error(err);toast('匯入失敗：'+(err&&err.message?err.message:'格式不符'))}};r.readAsText(f,'UTF-8');e.target.value=''};
-$('btnImport').onclick=()=>$('fileImport').click();$('btnCloud').onclick=()=>forcePullCloud();$('btnExport').onclick=openExport;
+$('btnImport').onclick=()=>$('fileImport').click();$('btnExport').onclick=openExport;
 
 
 async function openExport(){const v=await dialog({title:'匯出筆記資料',msg:'請選擇您希望匯出的格式：',choices:[
@@ -606,7 +612,7 @@ async function exportPDF(){saveCur();const n=cur();if(!n)return toast('沒有可
 /* Action sheet（手機） */
 const sheet=v=>{$('sheet').classList.toggle('show',v);$('sheetBackdrop').classList.toggle('show',v)};
 $('btnMore').onclick=()=>sheet(true);$('sheetBackdrop').onclick=()=>sheet(false);
-$('sheet').onclick=e=>{const b=e.target.closest('[data-sheet]');if(!b)return;sheet(false);setTimeout(()=>({pin:()=>pinNote(),move:()=>moveNote(),export:openExport,import:()=>$('fileImport').click(),cloud:()=>forcePullCloud(),clear:clearNote,delete:()=>delNote(),close:()=>{}})[b.dataset.sheet](),250)};
+$('sheet').onclick=e=>{const b=e.target.closest('[data-sheet]');if(!b)return;sheet(false);setTimeout(()=>({pin:()=>pinNote(),move:()=>moveNote(),export:openExport,import:()=>$('fileImport').click(),clear:clearNote,delete:()=>delNote(),close:()=>{}})[b.dataset.sheet](),250)};
 
 
 /* Edge swipe back (mobile) */
