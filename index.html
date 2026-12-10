@@ -322,6 +322,8 @@ body.is-saving .sync-dot{animation:pulse 1s ease infinite}
   <div class="mail-lbl">收件人</div>
   <div class="mail-to" id="mailTo"><input id="mailToInput" type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="輸入 email，按 Enter 加入"></div>
   <div class="mail-recent" id="mailRecent"></div>
+  <div class="mail-lbl">寄送通道</div>
+  <div class="mail-tpls" id="mailServices" role="group" aria-label="寄送通道"></div>
   <div class="mail-lbl"><span>範本</span><button id="mailTplEdit" type="button">✎ 編輯此範本</button></div>
   <div class="mail-tpls" id="mailTpls"></div>
   <div class="mail-lbl">主旨</div>
@@ -373,7 +375,7 @@ const DB={db:null,
  set(k,v){return new Promise((ok,no)=>{const t=this.db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error)})}};
 
 let S={notes:[],folders:[],activeFolderId:'all',activeNoteId:null,theme:'dark',isWordWrap:true,toolbarOrder:null,toolbarTs:0,emailTpls:null,emailTplTs:0};
-let online=navigator.onLine,sb=null,lastCloud=null,syncing=false,cloudT,saveT,autoT,selImg=null,savedRange=null,dragId=null,findRange=null,lastClear=null,trash=null,syncedSig=null,pendingDel=[],needPull=false,delT=null,loadedHtml='',loadedTitle='';
+let online=navigator.onLine,sb=null,lastCloud=null,syncing=false,cloudT,saveT,autoT,selImg=null,savedRange=null,dragId=null,findRange=null,lastClear=null,trash=null,syncedSig=null,pendingDel=[],pendingNoteDel=[],needPull=false,delT=null,loadedHtml='',loadedTitle='';
 const ed=$('editor'),titleEl=$('noteTitle'),status=t=>{
  $('saveStatus').textContent=t;
  const hs=$('headerStatusText');if(hs)hs.textContent=t;
@@ -397,8 +399,9 @@ function initSb(){
 /* ---------- 同步核心（v3）：以 updated_at 為準，雲端較新就採用雲端，舊本地不會覆蓋 ---------- */
 const tms=x=>x?(new Date(x).getTime()||0):0;
 const sigOf=()=>{try{return JSON.stringify([S.notes,S.folders])+(S.toolbarOrder?'|'+S.toolbarTs+JSON.stringify(S.toolbarOrder):'')+(S.emailTpls?'|e'+S.emailTplTs+JSON.stringify(S.emailTpls):'')}catch(e){return 'x'+Date.now()}};
-const isDirty=()=>syncedSig!==null&&sigOf()!==syncedSig;
-async function saveMeta(){try{await DB.set('meta',{base:lastCloud,sig:syncedSig,pend:pendingDel})}catch(e){}}
+/* syncedSig===null：尚未成功對過雲端，視為有待上傳（避免首次/失敗後永遠不 push） */
+const isDirty=()=>syncedSig===null||sigOf()!==syncedSig;
+async function saveMeta(){try{await DB.set('meta',{base:lastCloud,sig:syncedSig,pend:pendingDel,pendNotes:pendingNoteDel})}catch(e){}}
 
 async function pull(){const c=initSb();if(!c)return null;try{const{data,error}=await c.from('notepad_data').select('data,updated_at').eq('id',ROW_ID).maybeSingle();
  if(error){console.warn('pull error',error);status('雲端讀取失敗');return null}
@@ -409,12 +412,22 @@ async function pull(){const c=initSb();if(!c)return null;try{const{data,error}=a
 function reconcile(r){
  const cloud=r.data||{},dirty=isDirty(),cT=tms(r.updated_at),lm=n=>n&&n.lastSaved?tms(n.lastSaved):0;
  let notes,folders,retained=false;
- if(!dirty){notes=cloud.notes||[];folders=cloud.folders||[]}
+ if(!dirty){
+  const delSet=new Set(pendingNoteDel||[]);
+  notes=(cloud.notes||[]).filter(n=>!delSet.has(n.id));
+  folders=cloud.folders||[];
+  /* 若過濾掉刪除項，表示本機刪除尚未反映到雲端 → 仍要 push */
+  if(delSet.size&&(cloud.notes||[]).some(n=>delSet.has(n.id)))retained=true;
+ }
  else{
-  const loc=new Map(S.notes.map(n=>[n.id,n])),seen=new Set();notes=[];
-  (cloud.notes||[]).forEach(cn=>{seen.add(cn.id);const ln=loc.get(cn.id);
+  const loc=new Map(S.notes.map(n=>[n.id,n])),seen=new Set(),delSet=new Set(pendingNoteDel||[]);notes=[];
+  (cloud.notes||[]).forEach(cn=>{
+   if(delSet.has(cn.id))return; /* 本機已刪、待上傳：不要讓雲端舊資料復活 */
+   seen.add(cn.id);const ln=loc.get(cn.id);
    if(ln&&lm(ln)>lm(cn)){notes.push(ln);retained=true}else notes.push(cn)});
-  S.notes.forEach(ln=>{if(!seen.has(ln.id)&&lm(ln)>cT){notes.push(ln);retained=true}});
+  /* 本機有、雲端冇：一律保留（唔再要求 lastSaved > 雲端時間，避免新筆記被丟） */
+  S.notes.forEach(ln=>{if(!seen.has(ln.id)&&!delSet.has(ln.id)){if(isEmptyNote(ln))return; /* 本機獨有的空白筆記不上傳，避免產生不明新筆記 */
+   notes.push(ln);retained=true}});
   folders=(cloud.folders||[]).slice();const fs=new Set(folders.map(f=>f.id));
   S.folders.forEach(f=>{if(!fs.has(f.id)){folders.push(f);retained=true}});
  }
@@ -465,7 +478,10 @@ async function push(){const c=initSb();if(!c||!online||syncing)return;syncing=tr
     if(res.error&&res.error.code==='23505')continue;
    }
    if(res.error)throw res.error;
-   if(res.data&&res.data.length){lastCloud=res.data[0].updated_at;syncedSig=sig;saveMeta();ok=true;status('已儲存至雲端');break}
+   if(res.data&&res.data.length){
+    lastCloud=res.data[0].updated_at;syncedSig=sig;
+    pendingNoteDel=[]; /* 已成功把「不含已刪筆記」的狀態寫上雲端 */
+    saveMeta();ok=true;status('已儲存至雲端');break}
    /* 0 筆被更新 = 雲端已有更新版本 → 採用/合併雲端後再試 */
    const r=await pull();if(!r)break;applyCloud(r);status('偵測到雲端較新，已合併');
    if(!isDirty()){ok=true;break}
@@ -492,7 +508,9 @@ function pathsOf(html){const out=new Set();if(!html||html.indexOf('<img')<0)retu
  while((m=re.exec(html))){const tag=m[0];let p=(tag.match(/data-path="([^"]+)"/)||[])[1];
   if(!p){const s=(tag.match(/\ssrc="([^"]+)"/)||[])[1];if(s)p=pathFromSrc(s.replace(/&amp;/g,'&'))}
   if(p)out.add(p)}return out}
-const allRefs=()=>{const s=new Set();S.notes.forEach(n=>pathsOf(n.content).forEach(p=>s.add(p)));return s};
+const allRefs=()=>{const s=new Set();S.notes.forEach(n=>pathsOf(n.content).forEach(p=>s.add(p)));
+ if(typeof trash!=='undefined'&&trash&&trash.n)pathsOf(trash.n.content).forEach(p=>s.add(p)); /* 回收中的筆記仍視為受保護 */
+ return s};
 /* 編輯器內容 → 存檔用 HTML：把備援時臨時換上的 blob: 還原成原本網址 */
 function cleanHtml(){if(!ed.querySelector('img[data-orig]'))return ed.innerHTML;const c=ed.cloneNode(true);
  c.querySelectorAll('img[data-orig]').forEach(i=>{i.setAttribute('src',i.getAttribute('data-orig'));i.removeAttribute('data-orig')});return c.innerHTML}
@@ -545,7 +563,7 @@ async function sweepOrphans(){const c=initSb();if(!c||!online)return toast('需�
  if(!await dialog({title:'清理孤兒圖片',msg:'Storage 共 '+files.length+' 張，其中 '+orphans.length+' 張沒有被任何筆記引用。\n如果有以前消失的圖片想找回，請先到 Supabase Storage 下載備份。\n確定要刪除這些圖片嗎？',ok:'刪除',danger:1}))return;
  let n=0;for(let i=0;i<orphans.length;i+=100){const part=orphans.slice(i,i+100),{data,error}=await c.storage.from(PHOTO_BUCKET).remove(part);if(error){console.warn(error);break}n+=(data||[]).length}
  toast(n===orphans.length?'已刪除 '+n+' 張孤兒圖片':'只刪除了 '+n+'/'+orphans.length+' 張，請確認 anon DELETE policy')}
-addEventListener('online',()=>{online=true;document.body.classList.remove('is-offline');push();status('已恢復連線')});
+addEventListener('online',()=>{online=true;document.body.classList.remove('is-offline');status('已恢復連線');(async()=>{try{await syncFromCloud()}catch(e){}try{await push()}catch(e){}processPending()})()});
 addEventListener('offline',()=>{online=false;document.body.classList.add('is-offline');status('離線（僅本機）')});
 if(!navigator.onLine)document.body.classList.add('is-offline');
 
@@ -723,10 +741,12 @@ async function moveNote(id){const n=S.notes.find(x=>x.id===(id||S.activeNoteId))
  const v=await dialog({title:'移至資料夾',msg:'「'+(n.title||'無標題')+'」',choices:[{label:'未分類',value:'__none'},...S.folders.map(f=>({label:f.name,value:f.id}))]});
  if(v===null)return;n.folderId=v==='__none'?null:v;render();persist();toast('已移動筆記')}
 async function delNote(id){id=id||S.activeNoteId;if(!await dialog({title:'確認刪除',msg:'您確定要刪除這篇筆記嗎？\n刪除後短時間內可以復原。',ok:'確認刪除',danger:1}))return;
- const i=S.notes.findIndex(n=>n.id===id);if(i<0)return;trash={n:S.notes[i],i};S.notes.splice(i,1);queueDel([...pathsOf(trash.n.content)]);
+ const i=S.notes.findIndex(n=>n.id===id);if(i<0)return;trash={n:S.notes[i],i};S.notes.splice(i,1);
+ if(trash.n&&trash.n.id&&!pendingNoteDel.includes(trash.n.id))pendingNoteDel.push(trash.n.id);
+ queueDel([...pathsOf(trash.n.content)]);
  if(!S.notes.length)newNote(false);else if(S.activeNoteId===id)S.activeNoteId=S.notes[0].id;
  render();load();persist();if(MOBILE())document.body.className='mode-list';
- toast('已刪除筆記',{label:'復原',fn:()=>{if(!trash)return;S.notes.splice(Math.min(trash.i,S.notes.length),0,trash.n);S.activeNoteId=trash.n.id;trash=null;render();load();persist();toast('已復原筆記')}})}
+ toast('已刪除筆記',{label:'復原',fn:()=>{if(!trash)return;S.notes.splice(Math.min(trash.i,S.notes.length),0,trash.n);S.activeNoteId=trash.n.id;pendingNoteDel=(pendingNoteDel||[]).filter(x=>x!==trash.n.id);trash=null;render();load();persist();toast('已復原筆記')}})}
 async function clearNote(){if(!ed.textContent.trim()&&!ed.querySelector('img')){toast('目前筆記已是空白');return}
  if(!await dialog({title:'清空內容',msg:'確定要清空目前筆記的全部內容？',ok:'清空',danger:1}))return;
  lastClear=cleanHtml();ed.innerHTML='';onInput();toast('已清空內容',{label:'復原',fn:()=>{ed.innerHTML=lastClear;onInput();toast('已復原內容')}})}
@@ -797,11 +817,15 @@ async function addLink(){const s=getSelection();if(s.rangeCount)savedRange=s.get
  ed.focus();if(savedRange){s.removeAllRanges();s.addRange(savedRange)}exec('createLink',/^https?:\/\//i.test(u.trim())?u.trim():'https://'+u.trim())}
 ed.addEventListener('paste',e=>{const cd=e.clipboardData;for(const it of cd.items)if(it.type.startsWith('image')){e.preventDefault();insertImg(it.getAsFile());return}
  e.preventDefault();const html=cd.getData('text/html'),text=cd.getData('text');
- if(html){const d=document.createElement('div');d.innerHTML=html;d.querySelectorAll('script,style,meta,link,iframe,object,noscript').forEach(x=>x.remove());
-  const keep=new Set(['style','color','face','size','href','target','src','alt','bgcolor','align','checked','type','class']),okp=['color','background','background-color','font-size','font-weight','font-style','font-family','text-decoration','text-align','line-height','letter-spacing'];
-  d.querySelectorAll('*').forEach(el=>{[...el.attributes].forEach(a=>{const n=a.name.toLowerCase();if(n.startsWith('on')||!keep.has(n))el.removeAttribute(a.name)});
-   if(el.hasAttribute('style')){const s=el.getAttribute('style').split(';').map(x=>x.trim()).filter(x=>x&&okp.includes(x.split(':')[0].trim().toLowerCase())).join('; ');s?el.setAttribute('style',s):el.removeAttribute('style')}
+ if(html){const d=document.createElement('div');d.innerHTML=html;d.querySelectorAll('script,style,meta,link,iframe,object,noscript,xml').forEach(x=>x.remove());
+  /* 唔保留 class（Word/網頁 class 只會令筆記變肥）；font 稍後拆掉 */
+  const keep=new Set(['style','href','target','src','alt','checked','type']),okp=['color','background','background-color','font-size','font-weight','font-style','text-decoration','text-align'];
+  d.querySelectorAll('font').forEach(f=>{const s=document.createElement('span');const st=[];if(f.color)st.push('color:'+f.color);if(f.size)st.push('font-size:'+({1:'10px',2:'13px',3:'16px',4:'18px',5:'24px',6:'32px',7:'48px'}[f.size]||'16px'));if(st.length)s.setAttribute('style',st.join(';'));while(f.firstChild)s.appendChild(f.firstChild);f.replaceWith(s)});
+  d.querySelectorAll('*').forEach(el=>{[...el.attributes].forEach(a=>{const n=a.name.toLowerCase();if(n.startsWith('on')||n.startsWith('data-')||!keep.has(n))el.removeAttribute(a.name)});
+   if(el.hasAttribute('style')){const s=el.getAttribute('style').split(';').map(x=>x.trim()).filter(x=>{if(!x)return false;const k=x.split(':')[0].trim().toLowerCase();return okp.includes(k)}).join('; ');s?el.setAttribute('style',s):el.removeAttribute('style')}
    if(el.tagName==='A'){el.target='_blank';el.rel='noopener noreferrer'}});
+  /* 清掉冇屬性嘅空 span（Word 常見） */
+  d.querySelectorAll('span').forEach(sp=>{if(!sp.attributes.length){while(sp.firstChild)sp.parentNode.insertBefore(sp.firstChild,sp);sp.remove()}});
   const prot=[];d.querySelectorAll('pre,code').forEach((el,i)=>{prot.push(el.outerHTML);el.replaceWith(document.createComment('PB'+i))});
   /* 只有單一區塊（常見於複製一行）→ 拆掉外層，避免多一個換行 */
   while(d.childElementCount===1&&!d.textContent.replace(d.firstElementChild.textContent,'').trim()&&/^(DIV|P|BODY|SPAN)$/.test(d.firstElementChild.tagName)&&!d.firstElementChild.querySelector('input')){const c=d.firstElementChild;if(c.tagName==='SPAN'&&c.attributes.length)break;d.innerHTML=c.innerHTML}
@@ -1224,7 +1248,7 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
   if(window.PRELOADED_STATE){const sp=window.PRELOADED_STATE.__stamp;if(await DB.get('stamp')!==sp){st=window.PRELOADED_STATE;await DB.set('state',st);await DB.set('stamp',sp)}}
   if(!st){try{const old=localStorage.getItem('notepad_data_v1');if(old){st=JSON.parse(old);await DB.set('state',st);toast('已將舊資料遷移至 IndexedDB')}}catch(e){}}
   apply(st);
-  try{const m=await DB.get('meta');if(m){lastCloud=m.base||null;syncedSig=(typeof m.sig==='string')?m.sig:null;pendingDel=m.pend||[]}}catch(e){}
+  try{const m=await DB.get('meta');if(m){lastCloud=m.base||null;syncedSig=(typeof m.sig==='string')?m.sig:null;pendingDel=m.pend||[];pendingNoteDel=Array.isArray(m.pendNotes)?m.pendNotes:[]}}catch(e){}
   try{const t=localStorage.getItem('np_theme');if(t)S.theme=t}catch(e){}
  }catch(e){console.error(e);toast('IndexedDB 無法使用')}
  boot2();status('載入中…');
@@ -1328,7 +1352,7 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
   let cfg=null;try{cfg=JSON.parse(localStorage.getItem(CFG))}catch(e){}
   const combos=[],seen=new Set(),add=(ep,m)=>{const k=ep+'|'+m;if(!seen.has(k)){seen.add(k);combos.push([ep,m])}};
   if(cfg)add(cfg.ep,cfg.mode);
-  (await discover()).forEach(c=>add(c[0],c[1]));
+  else (await discover()).forEach(c=>add(c[0],c[1]));
   EPS.forEach(ep=>MODES.forEach(m=>add(ep,m)));
   let last='',all404=true;
   for(const[ep,mode]of combos){
@@ -1400,11 +1424,17 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
 <script>
 /* ================= 寄送電郵（EmailJS REST API，免登入、不需 SDK） ================= */
 (function(){
- const CFG={service:'service_d9vspu1',template:'template_sb572pq',key:'uWIpVaBRjMqSKLEXZ',url:'https://api.emailjs.com/api/v1.0/email/send',maxBytes:48000};
+ const CFG={
+  primary:{id:'primary',label:'主要',service:'service_d9vspu1'},
+  secondary:{id:'secondary',label:'副通道',service:'service_bpu32zp'},
+  template:'template_sb572pq',key:'uWIpVaBRjMqSKLEXZ',
+  url:'https://api.emailjs.com/api/v1.0/email/send',maxBytes:48000
+ };
+ const MAIL_FONT="15px/1.7 -apple-system,'Segoe UI','PingFang TC','Microsoft JhengHei',sans-serif";
  const DEFAULT_TPL={id:'carousell',name:'Carousell',subject:'{{title}}',body:'非常感謝大家支持本Carousell網店，但由於onedrive 的營運費用日漸昂貴，為了\n\n1）維持本人對大家可以永久使用資源的承諾\n2）可以繼續以低成本售賣各種資源\n3) 更方便地觀看教學視頻\n\n所以本人將陸續將所有視頻資源上載到本人「巴德叔叔」的YouTube，以節省OneDrive嘅容量\n\n由於視頻是不公開嘅的形式，我只會提供給各位已買了資源的各位朋友\n\n視頻將會逐步轉移至 YouTube ,視頻連結將會放在「Youtube 教學視頻」的記事本檔案 (.txt file)，各位只需打開檔案 並複製 youtube 連結, 就可以用 YouTube 看視頻\n\n{{content}}\n\n再次感激大家嘅支持'};
- const RK='np_mail_recent',EMAIL_RE=/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+ const RK='np_mail_recent',SK='np_mail_service',EMAIL_RE=/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
  const m=$('mailModal'),toBox=$('mailTo'),toIn=$('mailToInput'),msgEl=$('mailMsg'),sendBtn=$('mailSend');
- let to=[],selId='carousell',editId=null,sending=false;
+ let to=[],selId='carousell',editId=null,sending=false,svcId='primary';
 
  const NONE_ID='__none__',NONE_TPL={id:NONE_ID,name:'只寄筆記',subject:'{{title}}',body:'{{content}}'};
  const tpls=()=>S.emailTpls&&S.emailTpls.length?S.emailTpls:[DEFAULT_TPL];
@@ -1422,19 +1452,28 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
    d.append(doc.createTextNode(cb&&(cb.checked||cb.hasAttribute('checked'))?'☑ ':'☐ '));
    if(tx)while(tx.firstChild)d.appendChild(tx.firstChild);it.replaceWith(d)});
   r.querySelectorAll('input').forEach(i=>i.replaceWith(doc.createTextNode(i.type==='checkbox'?((i.checked||i.hasAttribute('checked'))?'☑ ':'☐ '):'')));
+  /* 統一字形／格式：剝掉編輯器留下的字級、字型、顏色、螢光，只保留結構與連結 */
+  r.querySelectorAll('font').forEach(f=>{const s=doc.createElement('span');while(f.firstChild)s.appendChild(f.firstChild);f.replaceWith(s)});
   r.querySelectorAll('*').forEach(el=>{
    [...el.attributes].forEach(a=>{const n=a.name.toLowerCase();
-    if(n.startsWith('on')||n.startsWith('data-')||['contenteditable','class','id','draggable','placeholder'].includes(n))el.removeAttribute(a.name)});
-   /* 白色文字在白底電郵會看不見 → 移除 */
-   const st=el.getAttribute('style');
-   if(st){const ns=st.replace(/(^|;|\s)color\s*:\s*(#fff(?:fff)?|white|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))\s*;?/ig,'$1').trim();ns?el.setAttribute('style',ns):el.removeAttribute('style')}
-   if(el.tagName==='FONT'&&/^(#fff(?:fff)?|white)$/i.test(el.getAttribute('color')||''))el.removeAttribute('color');
-   if(el.tagName==='A'){const h=el.getAttribute('href')||'';if(/^(https?:|mailto:|tel:)/i.test(h))el.setAttribute('target','_blank');else el.removeAttribute('href')}
+    if(n.startsWith('on')||n.startsWith('data-')||['contenteditable','class','id','draggable','placeholder','face','size','color','bgcolor','align'].includes(n))el.removeAttribute(a.name)});
+   el.removeAttribute('style');
+   if(el.tagName==='A'){
+    const h=el.getAttribute('href')||'';
+    if(/^(https?:|mailto:|tel:)/i.test(h)){el.setAttribute('href',h);el.setAttribute('target','_blank');el.setAttribute('rel','noopener noreferrer');
+     el.setAttribute('style','color:#2563eb;text-decoration:underline')}
+    else el.removeAttribute('href');
+   }
+  });
+  /* 語意標籤保留，但強制繼承外層統一字型 */
+  r.querySelectorAll('b,strong,i,em,u,s,strike,del,sub,sup').forEach(el=>{
+   const keep={B:'font-weight:700',STRONG:'font-weight:700',I:'font-style:italic',EM:'font-style:italic',U:'text-decoration:underline',S:'text-decoration:line-through',STRIKE:'text-decoration:line-through',DEL:'text-decoration:line-through'};
+   const k=keep[el.tagName];if(k)el.setAttribute('style',k);
   });
   let dropped=0;
   r.querySelectorAll('img').forEach(im=>{const src=im.getAttribute('src')||'';
    if(!/^https?:/i.test(src)){dropped++;im.replaceWith(doc.createTextNode('[圖片]'));return}
-   ['width','height'].forEach(a=>im.removeAttribute(a));im.setAttribute('style','max-width:100%;height:auto;border-radius:8px;margin:6px 0')});
+   ['width','height'].forEach(a=>im.removeAttribute(a));im.setAttribute('style','max-width:100%;height:auto;border-radius:8px;margin:6px 0;display:block')});
   r.dropped=dropped;return r}
  function toText(root){
   const c=root.cloneNode(true);
@@ -1451,7 +1490,7 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
  function build(subjectOverride){
   const {title,html}=noteData(),t=getTpl(selId),date=new Date().toLocaleString('zh-TW'),root=cleanForMail(html),
    contentHtml=root.innerHTML,contentText=toText(root);
-  const bodyHtml='<div style="font:15px/1.7 -apple-system,\'Segoe UI\',\'PingFang TC\',\'Microsoft JhengHei\',sans-serif;color:#1e293b">'+
+  const bodyHtml='<div style="font:'+MAIL_FONT+';color:#1e293b;word-break:break-word">'+
    fill(esc(t.body).replace(/\n/g,'<br>'),esc(title),contentHtml,esc(date))+'</div>';
   const bodyText=fill(t.body,title,contentText,date);
   const subject=(subjectOverride!==undefined?subjectOverride:fill(t.subject||'{{title}}',title,contentText,date)).trim()||title;
@@ -1477,6 +1516,10 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
   box.innerHTML=list.map(a=>'<button type="button" data-a="'+esc(a)+'">'+esc(a)+'</button>').join('');box.style.display=list.length?'':'none'}
  $('mailRecent').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(b)addEmails(b.dataset.a)});
 
+ /* ---------- 寄送通道 ---------- */
+ function renderServices(){const box=$('mailServices');if(!box)return;box.innerHTML='';
+  [CFG.primary,CFG.secondary].forEach(s=>{const b=document.createElement('button');b.type='button';b.className='mail-tpl'+(s.id===svcId?' on':'');
+   b.textContent=s.label+(s.id==='secondary'?'（副）':'');b.title=s.service;b.onclick=()=>{svcId=s.id;try{localStorage.setItem(SK,svcId)}catch(e){}renderServices()};box.appendChild(b)})}
  /* ---------- 範本 ---------- */
  function renderTpls(){const box=$('mailTpls');box.innerHTML='';
   $('mailTplEdit').style.visibility=selId===NONE_ID?'hidden':'visible';
@@ -1509,12 +1552,13 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
   const root=cleanForMail(cleanHtml());if(!toText(root).trim()&&!root.querySelector('img'))return toast('目前筆記沒有內容可寄送');
   to=[];sending=false;setMsg('');toIn.value='';
   try{selId=localStorage.getItem('np_mail_tpl')||'carousell'}catch(e){selId='carousell'}
+  try{const sv=localStorage.getItem(SK);svcId=(sv==='secondary'?'secondary':'primary')}catch(e){svcId='primary'}
   if(selId!==NONE_ID&&!tpls().some(t=>t.id===selId))selId=NONE_ID;
   $('mailNoteTitle').textContent=noteData().title;
   $('mailEdit').classList.add('hidden');$('mailMain').classList.remove('hidden');
   $('mailPrev').classList.remove('show');$('mailPrevBtn').textContent='👁 顯示預覽';
   sendBtn.disabled=false;sendBtn.innerHTML='傳送';
-  renderTo();renderRecent();renderTpls();$('mailSubject').value=build().subject;
+  renderTo();renderRecent();renderServices();renderTpls();$('mailSubject').value=build().subject;
   m.classList.add('show');setTimeout(()=>toIn.focus(),220)}
  function closeMail(){if(sending)return;m.classList.remove('show');try{document.activeElement.blur()}catch(e){}}
  $('btnEmail').addEventListener('click',openMail);
@@ -1533,7 +1577,8 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
     subject:b.subject,title:b.title,note_title:b.title,template_name:b.tplName,date:b.date,
     message:b.bodyText,message_html:b.bodyHtml,content:b.contentText,content_html:b.contentHtml,
     body:b.bodyText,text:b.bodyText,html:b.bodyHtml,note:b.contentText,notes:b.contentText,note_content:b.contentText,user_message:b.bodyText,description:b.bodyText},
-   payload=JSON.stringify({service_id:CFG.service,template_id:CFG.template,user_id:CFG.key,template_params:params}),
+   serviceId=(svcId==='secondary'?CFG.secondary:CFG.primary).service,
+   payload=JSON.stringify({service_id:serviceId,template_id:CFG.template,user_id:CFG.key,template_params:params}),
    size=new Blob([payload]).size;
   if(size>CFG.maxBytes){setMsg('內容太大（約 '+Math.round(size/1024)+' KB），EmailJS 單封上限約 50 KB。\n請縮短筆記，或移除大段內容後再寄。','err');return}
   sending=true;sendBtn.disabled=true;sendBtn.innerHTML='<span class="mail-spin"></span>傳送中…';
@@ -1544,7 +1589,8 @@ function boot2(){theme();if(typeof window.applyToolbarOrder==='function')window.
    try{localStorage.setItem(RK,JSON.stringify([...to,...recent().filter(a=>!to.some(x=>x.toLowerCase()===a.toLowerCase()))].slice(0,8)))}catch(e){}
    try{localStorage.setItem('np_mail_tpl',selId)}catch(e){}
    sending=false;closeMail();haptic(14);
-   toast('✅ 已寄出給 '+(to.length>1?to[0]+' 等 '+to.length+' 人':to[0])+(b.dropped?'（'+b.dropped+' 張本機圖片未附上）':''));
+   const via=svcId==='secondary'?'副通道':'主要';
+   toast('✅ 已寄出給 '+(to.length>1?to[0]+' 等 '+to.length+' 人':to[0])+'（'+via+'）'+(b.dropped?'；'+b.dropped+' 張本機圖片未附上':''));
   }catch(e){
    sending=false;sendBtn.disabled=false;sendBtn.innerHTML='重新傳送';
    setMsg('寄送失敗：'+(e.name==='AbortError'?'連線逾時，請檢查網路':(e.message||'未知錯誤')),'err');
